@@ -1,0 +1,50 @@
+/* Браузердегі Python: Pyodide (CPython + numpy, WebAssembly).
+   sim/ папкасындағы Python кодын өзгеріссіз іске қосады, бетті қатырмау үшін бөлек ағында (Web Worker). */
+importScripts('https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js');
+
+const FILES = ['__init__.py', 'config.py', 'world.py', 'robot.py', 'sensors.py', 'localization.py', 'mapping.py', 'planner.py', 'runner.py'];
+let py = null;
+
+async function init() {
+  postMessage({ type: 'status', text: 'Python жүктелуде (бірінші рет 10–20 с)...' });
+  py = await loadPyodide({ indexURL: 'https://cdn.jsdelivr.net/pyodide/v0.26.4/full/' });
+  postMessage({ type: 'status', text: 'numpy жүктелуде...' });
+  await py.loadPackage('numpy');
+  py.FS.mkdirTree('/home/pyodide/sim');
+  for (const f of FILES) {
+    const r = await fetch('sim/' + f, { cache: 'no-cache' });
+    if (!r.ok) throw new Error('sim/' + f + ' табылмады (' + r.status + ')');
+    py.FS.writeFile('/home/pyodide/sim/' + f, await r.text());
+  }
+  py.runPython(`
+import sys, json
+sys.path.insert(0, "/home/pyodide")
+from sim.runner import run_simulation, run_batch
+import js
+
+def _run(args_json):
+    a = json.loads(args_json)
+    return json.dumps(run_simulation(**a))
+
+def _batch(args_json, job):
+    a = json.loads(args_json)
+    def progress(done, total, scen, s):
+        js.postMessage(json.dumps({"type": "progress", "job": job, "done": done, "total": total, "cur": f"{scen}: {s}"}))
+    return json.dumps(run_batch(progress=progress, **a))
+`);
+  postMessage({ type: 'ready' });
+}
+const ready = init().catch(e => { postMessage({ type: 'fatal', error: String(e) }); throw e; });
+
+onmessage = async e => {
+  const { id, type, args } = e.data;
+  try {
+    await ready;
+    const fn = py.globals.get(type === 'batch' ? '_batch' : '_run');
+    const out = type === 'batch' ? fn(JSON.stringify(args), id) : fn(JSON.stringify(args));
+    fn.destroy();
+    postMessage({ id, ok: true, json: out });
+  } catch (err) {
+    postMessage({ id, ok: false, error: String(err.message || err).split('\n').slice(-3).join(' ') });
+  }
+};

@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="kk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Робот навигациясы симуляторы</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+ <div><h1>Автономды робот навигациясы: симулятор</h1>
+ <p>СӨЖ №3, 1-нұсқа · ESP32 + DC моторлар + MPU-9250 + LM393 + VL53L0X · Python браузерде (Pyodide)</p></div>
+ <nav aria-label="Бөлімдер"><a href="#sim">Симуляциялар</a><a href="#experiment">Эксперимент</a><a href="#theory">Теория</a><a href="#robot">Робот моделі</a></nav>
+</div></header>
+
+<main>
+<section id="sim" class="band"><div class="wrap">
+ <div class="modes" id="modes">
+  <button class="mode" data-mode="path" aria-pressed="true">
+   <svg viewBox="0 0 44 44" aria-hidden="true"><rect x="1" y="1" width="42" height="42" rx="8" fill="var(--zone)" stroke="var(--line)"/><path d="M9 33C14 20 18 30 23 18S33 10 35 12" fill="none" stroke="var(--cob)" stroke-width="2.5" stroke-dasharray="4 3"/><circle cx="9" cy="33" r="3.5" fill="var(--tru)"/><path d="M30 31l5-5m0 0l-1 4m1-4l-4 1" stroke="var(--ins)" stroke-width="2" fill="none"/></svg>
+   <b>1. Берілген жолмен жүру</b><small>пішін таңда немесе өзің сыз</small></button>
+  <button class="mode" data-mode="static" aria-pressed="false">
+   <svg viewBox="0 0 44 44" aria-hidden="true"><rect x="1" y="1" width="42" height="42" rx="8" fill="var(--zone)" stroke="var(--line)"/><rect x="16" y="6" width="6" height="22" fill="var(--wall)"/><circle cx="30" cy="27" r="5" fill="var(--wall)"/><path d="M8 34C12 34 12 30 14 31S24 34 26 18 34 12 36 10" fill="none" stroke="var(--hyb)" stroke-width="2.5"/><path d="M36 6v8l5-2z" fill="var(--warn)"/></svg>
+   <b>2. Статикалық кедергілер</b><small>VL53L0X скан + A* жолы</small></button>
+  <button class="mode" data-mode="dynamic" aria-pressed="false">
+   <svg viewBox="0 0 44 44" aria-hidden="true"><rect x="1" y="1" width="42" height="42" rx="8" fill="var(--zone)" stroke="var(--line)"/><circle cx="18" cy="14" r="5" fill="var(--warn)"/><path d="M18 21v8" stroke="var(--warn)" stroke-width="2.5"/><circle cx="29" cy="30" r="5" fill="var(--warn)"/><path d="M29 23v-7" stroke="var(--warn)" stroke-width="2.5"/><path d="M6 22h32" stroke="var(--hyb)" stroke-width="2.5" stroke-dasharray="5 3"/></svg>
+   <b>3. Қозғалатын кедергілер</b><small>TTC және CPA қауіп бағалауы</small></button>
+  <button class="mode" data-mode="mapping" aria-pressed="false">
+   <svg viewBox="0 0 44 44" aria-hidden="true"><rect x="1" y="1" width="42" height="42" rx="8" fill="var(--zone)" stroke="var(--line)"/><g fill="var(--tru)"><rect x="8" y="8" width="5" height="5"/><rect x="13" y="8" width="5" height="5"/><rect x="18" y="8" width="5" height="5"/><rect x="8" y="13" width="5" height="5"/><rect x="8" y="18" width="5" height="5"/><rect x="28" y="23" width="5" height="5"/><rect x="28" y="28" width="5" height="5"/></g><path d="M22 30L34 22L36 30Z" fill="rgba(232,89,12,.35)"/><circle cx="22" cy="30" r="3" fill="var(--cob)"/></svg>
+   <b>4. Карта құру</b><small>360° скан + Occupancy Grid</small></button>
+ </div>
+
+ <div class="simgrid">
+  <div>
+   <div class="fig world"><canvas id="world" aria-label="Роботтың ортасы және траекториялар"></canvas><div class="hud" id="hud"></div><div class="busy on" id="busy"><span class="spin"></span><span id="busyText">Python жүктелуде...</span></div></div>
+   <div class="player">
+    <button class="icon pri" id="bPlay" aria-label="Ойнату"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg></button>
+    <button class="icon" id="bRestart" aria-label="Басынан"><svg viewBox="0 0 24 24"><path d="M20 11a8.1 8.1 0 0 0-15.5-2M4 5v4h4M4 13a8.1 8.1 0 0 0 15.5 2M20 19v-4h-4"/></svg></button>
+    <input type="range" id="scrub" min="0" max="0" value="0" step="1" aria-label="Уақыт шкаласы">
+    <span class="tm" id="tm">0.0 / 0.0 с</span>
+    <select id="speed" aria-label="Жылдамдық" style="width:auto"><option value="0.5">0.5×</option><option value="1">1×</option><option value="2">2×</option><option value="4" selected>4×</option><option value="8">8×</option><option value="16">16×</option></select>
+   </div>
+   <div class="legend" id="legend"></div>
+  </div>
+  <aside class="panel stack-v" aria-label="Басқару">
+   <h3 id="modeTitle" style="margin:0">1. Берілген жолмен жүру</h3>
+   <div><div class="field"><span>Сенсор сценарийі</span></div>
+    <div class="seg" id="scen">
+     <button data-s="S1" aria-pressed="true">S1<small>қалыпты</small></button>
+     <button data-s="S2" aria-pressed="false">S2<small>сенсор қатесі</small></button>
+     <button data-s="S3" aria-pressed="false">S3<small>сигнал жоғалуы</small></button>
+    </div></div>
+   <div id="pathOpts" class="stack-v">
+    <div class="row2">
+     <label class="field"><span>Траектория</span><select id="path"><option value="square">Шаршы</option><option value="line">Түзу</option><option value="circle">Шеңбер</option><option value="eight">8 тәрізді</option><option value="custom">Өзім сызамын</option></select></label>
+     <label class="field"><span>Өлшемі, м</span><input type="number" id="side" value="1.0" step="0.1" min="0.3" max="3"></label>
+    </div>
+    <div class="btns" id="drawBtns">
+     <button id="bDraw"><svg viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/></svg><span>Траекторияны сызу</span></button>
+     <button id="bClear"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3"/></svg>Тазалау</button>
+    </div>
+    <p class="note" id="drawNote" hidden>Сызу режимінде алаңды тінтуірмен басып тартыңыз немесе нүктелерді бір-бірлеп басыңыз. Робот (0, 0) нүктесінен оңға қарап бастайды. Сосын «Есептеу» батырмасын басыңыз.</p>
+   </div>
+   <div id="navOpts" class="row2" hidden>
+    <label class="field"><span>VL53L0X саны</span><select id="sensors"><option value="1">1 · алдыңғы</option><option value="3">3 · алдыңғы + бүйір</option></select></label>
+    <div></div>
+   </div>
+   <div class="row2">
+    <label class="field"><span>Seed (кездейсоқтық)</span><input type="number" id="seed" value="1" min="1" max="999" step="1"></label>
+    <div class="field" style="justify-content:flex-end"><button class="pri" id="bRun"><svg viewBox="0 0 24 24"><path d="M4 12h4l3-8 4 16 3-8h2"/></svg>Есептеу</button></div>
+   </div>
+   <div class="chips" id="layers">
+    <label><input type="checkbox" data-l="cone" checked>VL53L0X конусы</label>
+    <label><input type="checkbox" data-l="mem" checked>Жадтағы карта</label>
+    <label><input type="checkbox" data-l="traj" checked>A* жолы</label>
+    <label><input type="checkbox" data-l="trk" checked>Кедергі болжамы</label>
+    <label><input type="checkbox" data-l="ghost" checked>Бағалау маркерлері</label>
+   </div>
+   <div class="kv" id="kv"></div>
+   <div class="scroll"><table id="loc"><thead><tr><th>Локализация</th><th>RMSE, м</th><th>e<sub>g</sub>, м</th><th>e<sub>θ</sub>, °</th><th>L, м</th></tr></thead><tbody></tbody></table></div>
+   <p class="note" id="modeNote"></p>
+   <p class="note err" id="err"></p>
+  </aside>
+ </div>
+
+ <div class="mapwrap" id="mapwrap">
+  <div class="panel">
+   <div class="btns" style="justify-content:space-between;align-items:center;margin-bottom:10px">
+    <h3 style="margin:0">Құрылып жатқан карта</h3>
+    <div class="seg" id="mapsrc" style="grid-template-columns:repeat(4,minmax(0,1fr));min-width:min(100%,460px)">
+     <button data-k="tru" aria-pressed="true">Нақты орын<small>эталон</small></button>
+     <button data-k="hyb" aria-pressed="false">Біріктірілген<small>гиро + энкодер</small></button>
+     <button data-k="odo" aria-pressed="false">Одометрия<small>тек энкодер</small></button>
+     <button data-k="ins" aria-pressed="false">INS<small>тек IMU</small></button>
+    </div>
+   </div>
+   <div class="fig mapfig"><canvas id="mapcv" aria-label="Occupancy grid карта"></canvas></div>
+   <label class="note" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="gtOv" checked>Нақты кедергілердің контурын қабаттастыру</label>
+  </div>
+  <div class="panel"><h3>Карта дәлдігі IoU, % (12-формула)</h3><div class="fig chart" style="height:260px"><canvas id="chI"></canvas></div>
+   <p class="note">Бір VL53L0X сенсорымен робот әр нүктеде орнында 360° айналып, айналасын сканерлейді. Карта робот өзі есептеген орны бойынша салынады, сондықтан локализация қатесі жиналған сайын қабырғалар ығысады.</p></div>
+ </div>
+
+ <div class="grid3">
+  <div class="panel"><h3>Сенсорлар: энкодерлер және IMU</h3>
+   <div class="fig enc"><canvas id="enc"></canvas></div><div class="imu" id="imu"></div></div>
+  <div class="panel"><h3>VL53L0X өлшеуі</h3><div class="fig radar"><canvas id="radar"></canvas></div><p class="note" id="radarN">Конус 25°, қашықтық 2 м дейін. Қызыл: қозғалатын деп танылған нысана.</p></div>
+  <div class="panel"><h3>Локализация қатесі, м (лог. шкала)</h3><div class="fig chart"><canvas id="chE"></canvas></div></div>
+ </div>
+ <div class="grid3" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))">
+  <div class="panel"><h3 id="ch2T">Кедергіге дейінгі қашықтық, м</h3><div class="fig chart"><canvas id="chC"></canvas></div></div>
+  <div class="panel"><h3 id="ch3T">Басқару командасы: v, м/с және ω, рад/с</h3><div class="fig chart"><canvas id="chV"></canvas></div></div>
+ </div>
+</div></section>
+
+<section id="experiment" class="band alt"><div class="wrap">
+ <h2>Эксперименттік зерттеу</h2>
+ <p class="lead">Таңдалған симуляция үш сенсор сценарийімен (S1, S2, S3) бірнеше рет қайталанады. Әр жолы шу басқаша (seed 1…N). Барлық есептеуді Python жасайды, нәтиже: орташа мән ± стандартты ауытқу.</p>
+ <div class="btns" style="align-items:flex-end">
+  <label class="field" style="width:250px"><span>Симуляция</span><select id="bMode"><option value="path">1. Берілген жол (шаршы)</option><option value="static">2. Статикалық кедергілер</option><option value="dynamic">3. Қозғалатын кедергілер</option><option value="mapping">4. Карта құру</option></select></label>
+  <label class="field" style="width:170px"><span>VL53L0X саны</span><select id="bSens"><option value="1">1</option><option value="3">3</option></select></label>
+  <label class="field" style="width:130px"><span>Қайталау саны</span><input type="number" id="runs" min="1" max="30" value="5"></label>
+  <button class="pri" id="bBatch"><svg viewBox="0 0 24 24"><path d="M4 19h16M7 16V9M12 16V5M17 16v-4"/></svg>Экспериментті бастау</button>
+  <button id="bBcsv"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>Кестені көшіру</button>
+ </div>
+ <div class="prog"><i id="prog"></i></div>
+ <div class="note" id="bstat">Эксперимент әлі жүргізілген жоқ.</div>
+ <div class="scroll" style="margin-top:12px"><table class="stack" id="btab"><thead></thead><tbody></tbody></table></div>
+ <div class="bars" id="bars"></div>
+ <div class="concl" id="concl" hidden></div>
+</div></section>
+
+<section id="theory" class="band"><div class="wrap">
+ <h2>Теория және математикалық модель</h2>
+ <p class="lead">Формулалардың нөмірлері 14-дәріс «Кедергілерді анықтау, айналып өту және қозғалыс траекториясын түзету» бойынша берілген, ал (15)–(24) осы жобаның өз модельдері. Робот өз орнын тек ішкі сенсорлармен бағалайды (1-нұсқа), ал VL53L0X тек кедергіге дейінгі қашықтықты береді.</p>
+ <div class="scroll" style="margin-bottom:16px">
+  <svg class="diag" viewBox="0 0 1000 250" role="img" aria-label="Навигациялық жүйенің құрылымдық сызбасы">
+   <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1L9 5L1 9" fill="none" stroke="var(--mut)" stroke-width="1.6"/></marker></defs>
+   <g font-family="Segoe UI,sans-serif" font-size="14" fill="var(--ink)">
+    <rect x="10" y="14" width="170" height="56" rx="8" fill="var(--zone)" stroke="var(--line)"/><text x="95" y="38" text-anchor="middle" font-weight="700">Энкодерлер</text><text x="95" y="58" text-anchor="middle" fill="var(--mut)" font-size="12">LM393 × 2, N = 20</text>
+    <rect x="10" y="96" width="170" height="56" rx="8" fill="var(--zone)" stroke="var(--line)"/><text x="95" y="120" text-anchor="middle" font-weight="700">IMU</text><text x="95" y="140" text-anchor="middle" fill="var(--mut)" font-size="12">MPU-9250: ω, a</text>
+    <rect x="10" y="178" width="170" height="56" rx="8" fill="var(--zone)" stroke="var(--line)"/><text x="95" y="202" text-anchor="middle" font-weight="700">VL53L0X</text><text x="95" y="222" text-anchor="middle" fill="var(--mut)" font-size="12">ToF, 25°, 2 м</text>
+    <rect x="230" y="40" width="200" height="86" rx="8" fill="none" stroke="var(--hyb)" stroke-width="2"/><text x="330" y="70" text-anchor="middle" font-weight="700">Локализация</text><text x="330" y="92" text-anchor="middle" fill="var(--mut)" font-size="12">одометрия · INS (ZUPT) ·</text><text x="330" y="110" text-anchor="middle" fill="var(--mut)" font-size="12">біріктірілген (x̂, ŷ, θ̂)</text>
+    <rect x="230" y="168" width="200" height="66" rx="8" fill="var(--zone)" stroke="var(--line)"/><text x="330" y="194" text-anchor="middle" font-weight="700">Жадтағы тор карта</text><text x="330" y="214" text-anchor="middle" fill="var(--mut)" font-size="12">(6.5) → (6.6), log-odds</text>
+    <rect x="490" y="14" width="210" height="56" rx="8" fill="var(--zone)" stroke="var(--line)"/><text x="595" y="38" text-anchor="middle" font-weight="700">Pure pursuit</text><text x="595" y="58" text-anchor="middle" fill="var(--mut)" font-size="12">берілген / сызылған жол</text>
+    <rect x="490" y="96" width="210" height="56" rx="8" fill="var(--zone)" stroke="var(--line)"/><text x="595" y="120" text-anchor="middle" font-weight="700">Скан → A* → жүру</text><text x="595" y="140" text-anchor="middle" fill="var(--mut)" font-size="12">статикалық кедергілер, карта</text>
+    <rect x="490" y="178" width="210" height="56" rx="8" fill="var(--zone)" stroke="var(--line)"/><text x="595" y="202" text-anchor="middle" font-weight="700">TTC, CPA → қауіп R</text><text x="595" y="222" text-anchor="middle" fill="var(--mut)" font-size="12">тоқтау / баяулау / жүру</text>
+    <rect x="760" y="70" width="230" height="110" rx="8" fill="var(--cob)"/><text x="875" y="110" text-anchor="middle" font-weight="700" fill="#fff" style="stroke:none">DC моторлар (v, ω)</text><text x="875" y="134" text-anchor="middle" fill="#dfe6ff" font-size="12" style="stroke:none">L298N, PWM</text><text x="875" y="152" text-anchor="middle" fill="#dfe6ff" font-size="12" style="stroke:none">RMSE, e_g, d_min, N_c, IoU</text>
+    <g stroke="var(--mut)" stroke-width="1.6" fill="none" marker-end="url(#ar)">
+     <path d="M180 42H205V70H226"/><path d="M180 124H205V100H226"/><path d="M180 206H226"/>
+     <path d="M430 70H460V42H486"/><path d="M430 90H460V118H486"/><path d="M430 110H450V196H486"/><path d="M430 200H470V130H486"/>
+     <path d="M700 42H730V100H756"/><path d="M700 124H756"/><path d="M700 206H730V150H756"/>
+    </g>
+   </g>
+  </svg>
+ </div>
+ <div class="theory">
+  <div class="card"><h3>Кинематикалық модель <small>(дифференциалды жетек)</small></h3>
+   <div class="eq"><span>ẋ = v cos θ,&nbsp; ẏ = v sin θ,&nbsp; θ̇ = ω</span><span class="n">(1)–(3)</span></div>
+   <div class="eq"><span>v = r(ω<sub>R</sub> + ω<sub>L</sub>)/2,&nbsp; ω = r(ω<sub>R</sub> − ω<sub>L</sub>)/b</span><span class="n">(4)–(5)</span></div>
+   <p>r = 33 мм, b = 130 мм. DC редукторлы моторлардың үдеуі шектеулі (α = 15 рад/с²), сондықтан команда бірден орындалмайды.</p></div>
+  <div class="card"><h3>Энкодер одометриясы</h3>
+   <div class="eq"><span>Δs<sub>L,R</sub> = 2πr · n<sub>L,R</sub> / N,&nbsp; Δs = (Δs<sub>R</sub> + Δs<sub>L</sub>)/2,&nbsp; Δθ = (Δs<sub>R</sub> − Δs<sub>L</sub>)/b</span><span class="n">(15)</span></div>
+   <div class="eq"><span>x<sub>k+1</sub> = x<sub>k</sub> + Δs cos(θ<sub>k</sub> + Δθ/2),&nbsp; y<sub>k+1</sub> = y<sub>k</sub> + Δs sin(θ<sub>k</sub> + Δθ/2)</span><span class="n">(16)</span></div>
+   <p>LM393 бір арналы энкодер: айналу бағытын білмейді, бағытты моторға берілген команданың таңбасынан алады. Бір импульс ≈ 10.4 мм.</p></div>
+  <div class="card"><h3>INS: ZUPT және ығысуды қайта бағалау</h3>
+   <div class="eq"><span>θ<sub>k+1</sub> = θ<sub>k</sub> + ω<sub>g</sub>Δt,&nbsp; v<sub>k+1</sub> = v<sub>k</sub> + (a<sub>m</sub> − b̂<sub>a</sub>)Δt</span><span class="n">(17)</span></div>
+   <div class="eq"><span>тоқтаса:&nbsp; v = 0,&nbsp; b̂<sub>a</sub> ← b̂<sub>a</sub> + 0.01(a<sub>m</sub> − b̂<sub>a</sub>)</span><span class="n">(18)</span></div>
+   <p>Акселерометр ығысуы орын қатесін ½b<sub>a</sub>t² бойынша өсіреді. Робот тоқтаған сайын (ZUPT) нақты үдеу нөлге тең, сондықтан өлшенген мән ығысудың өзі: оны бағалап, алып тастаймыз.</p></div>
+  <div class="card"><h3>Біріктірілген әдіс <small>(навигацияда қолданылады)</small></h3>
+   <div class="eq"><span>x<sub>k+1</sub> = x<sub>k</sub> + Δs<sub>энк</sub> cos θ<sub>гиро</sub>,&nbsp; y<sub>k+1</sub> = y<sub>k</sub> + Δs<sub>энк</sub> sin θ<sub>гиро</sub></span><span class="n">(19)</span></div>
+   <p>Жол энкодерден, бағыт гироскоптан алынады. Робот мақсатқа дейінгі бағытты және картадағы өз орнын дәл осы бағамен есептейді.</p></div>
+  <div class="card"><h3>VL53L0X өлшеу моделі</h3>
+   <div class="eq"><span>z<sub>k</sub> = h(x<sub>k</sub>) + v<sub>k</sub>,&nbsp; v<sub>k</sub> ~ N(0, σ²),&nbsp; σ = 5 мм + 0.03·d</span><span class="n">(6.1), (6.4)</span></div>
+   <div class="eq"><span>r = min<sub>φ∈[−12.5°; 12.5°]</sub> d(φ)</span><span class="n">(20)</span></div>
+   <div class="eq"><span>x<sub>i</sub><sup>w</sup> = x + r cos(θ + φ<sub>s</sub>),&nbsp; y<sub>i</sub><sup>w</sup> = y + r sin(θ + φ<sub>s</sub>)</span><span class="n">(6.5)</span></div>
+   <p>Сенсор 25° конус ішіндегі ең жақын бетке дейінгі қашықтықты береді (конус 7 сәулемен модельденеді). Бір сенсор тек алға қарайды, сондықтан робот айналасын көру үшін орнында айналады.</p></div>
+  <div class="card"><h3>Тор карта (Occupancy Grid)</h3>
+   <div class="eq"><span>l<sub>t</sub>(m) = l<sub>t−1</sub>(m) + log(p(m|z)/(1 − p(m|z))),&nbsp; P(m) = 1 − 1/(1 + e<sup>l</sup>)</span><span class="n">(6.6)</span></div>
+   <p>Тор 5 см. Конус ішіндегі ұяшықтар r-ге дейін бос (l<sub>free</sub> = −0.4), ал r қашықтықтағы доға бос емес (l<sub>occ</sub> = 0.85). Робот осы картаны есте сақтайды және ол бойынша жол табады.</p></div>
+  <div class="card"><h3>Статикалық кедергілер: скан → A* → жүру</h3>
+   <div class="eq"><span>p<sub>o</sub>(t) = [x<sub>o</sub>, y<sub>o</sub>]<sup>T</sup> = const,&nbsp; v<sub>o</sub> = 0</span><span class="n">(14.1)–(14.2)</span></div>
+   <div class="eq"><span>f(n) = g(n) + h(n),&nbsp; h(n) = ‖n − q<sub>g</sub>‖</span><span class="n">(21)</span></div>
+   <p>1) Орнында 360° айналып сканерлеу. 2) Кедергілер R + 12 см-ге кеңейтіліп, A* жол табады (белгісіз ұяшық қымбатырақ). 3) Белгілі бөлігімен ≤1.2 м жүру (pure pursuit). 4) Қайтадан скан. Алда 22 см-ден жақын кедергі пайда болса, робот тоқтап, қайта сканерлейді.</p></div>
+  <div class="card"><h3>Қозғалатын кедергілер: TTC және CPA</h3>
+   <div class="eq"><span>p<sub>o</sub>(t + Δt) = p<sub>o</sub>(t) + v<sub>o</sub>(t)Δt</span><span class="n">(14.5)</span></div>
+   <div class="eq"><span>v<sub>rel</sub> = v<sub>o</sub> − v<sub>r</sub>,&nbsp; TTC = −(d·v<sub>rel</sub>)/‖v<sub>rel</sub>‖²</span><span class="n">(10.1)–(10.2)</span></div>
+   <div class="eq"><span>CPA = √(‖d‖² − (d·v<sub>rel</sub>)²/‖v<sub>rel</sub>‖²)</span><span class="n">(10.3)</span></div>
+   <div class="eq"><span>R: жоғары (TTC &lt; 2 с ∧ CPA &lt; 0.55 м) → тоқтау, орташа (∨) → баяулау, төмен → жүру</span><span class="n">(10.4)</span></div>
+   <p>Қозғалатын нысана екі белгімен танылады: бұрын бос болған ұяшыққа сәуле тиді немесе қашықтық роботтың өз қозғалысымен түсіндірілмейтін жылдамдықпен азайды. Нысана центрі мен жылдамдығы тректеледі.</p></div>
+  <div class="card"><h3>Жолмен жүру және тірелуді анықтау</h3>
+   <div class="eq"><span>κ = 2y<sub>L</sub> / L<sub>d</sub>²,&nbsp; ω = vκ,&nbsp; L<sub>d</sub> = 0.15 м</span><span class="n">(22)</span></div>
+   <div class="eq"><span>тірелу ⇔ v<sub>энк</sub> &gt; 0.08 ∧ Δv<sub>IMU</sub> &lt; −0.12 м/с немесе |ω<sub>cmd</sub>| &gt; 0.4 ∧ |ω<sub>g</sub>| &lt; 0.05</span><span class="n">(23)</span></div>
+   <p>Pure pursuit алда L<sub>d</sub> қашықтықтағы нүктеге доғамен жүреді. Бұрыш 45°-тан үлкен болса, робот тоқтап (ZUPT), орнында бұрылады. Энкодер мен IMU көрсеткіштері сәйкес келмесе, робот кедергіге тірелген деп есептеледі: кері шегініп, сол жерді картаға белгілейді.</p></div>
+  <div class="card"><h3>Бағалау көрсеткіштері</h3>
+   <div class="eq"><span>RMSE = √(Σ[(x<sub>i</sub> − x̂<sub>i</sub>)² + (y<sub>i</sub> − ŷ<sub>i</sub>)²]/N)</span><span class="n">(7)</span></div>
+   <div class="eq"><span>IoU = |M<sub>ref</sub> ∩ M<sub>est</sub>| / |M<sub>ref</sub> ∪ M<sub>est</sub>| · 100%</span><span class="n">(12)</span></div>
+   <p>Сондай-ақ: L (6), MAE (8), e<sub>g</sub> (9), d<sub>min</sub> (10), R<sub>s</sub> (11), η<sub>L</sub> (13), жоспарлау уақыты t<sub>p</sub>, соқтығысу N<sub>c</sub>, қозғалыс уақыты T<sub>m</sub>.</p></div>
+ </div>
+</div></section>
+
+<section id="robot" class="band alt"><div class="wrap">
+ <h2>Робот моделі</h2>
+ <p class="lead">Симуляциядағы робот нақты прототиптің өлшемдерімен салынған: артқы екі DC редукторлы мотор дифференциалды жетек береді, алдыңғы бағыттаушы дөңгелек тірек болады. VL53L0X шассидің алдыңғы жағына, алға қаратып орнатылады.</p>
+ <div class="robotgrid">
+  <svg class="rsvg" id="rsvg" viewBox="-135 -112 430 224" role="img" aria-label="Роботтың үстінен көрінісі"></svg>
+  <div class="scroll"><table class="stack"><thead><tr><th>Компонент</th><th style="text-align:left">Қызметі</th><th>ESP32 пині</th></tr></thead><tbody>
+   <tr><td data-l="Компонент">ESP32 DevKit</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Есептеу, Wi-Fi басқару беті</td><td data-l="ESP32 пині">—</td></tr>
+   <tr><td data-l="Компонент">L298N</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Екі моторды басқару</td><td data-l="ESP32 пині">25, 26, 27, 14, 13, 33</td></tr>
+   <tr><td data-l="Компонент">2 × DC редукторлы мотор</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Дифференциалды жетек, дөңгелек r = 33 мм</td><td data-l="ESP32 пині">L298N OUT1–OUT4</td></tr>
+   <tr><td data-l="Компонент">MPU-9250</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Гироскоп, акселерометр (INS)</td><td data-l="ESP32 пині">SDA 21, SCL 22 (0x68)</td></tr>
+   <tr><td data-l="Компонент">2 × LM393 энкодер</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Дөңгелек айналымы, 20 имп./айн.</td><td data-l="ESP32 пині">34, 35</td></tr>
+   <tr><td data-l="Компонент">VL53L0X</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Кедергіге дейінгі қашықтық (ToF, 2 м)</td><td data-l="ESP32 пині">SDA 21, SCL 22 (0x29)</td></tr>
+   <tr><td data-l="Компонент">+2 VL53L0X (қосымша)</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Бүйірлер ±45°, адресті XSHUT арқылы ауыстыру</td><td data-l="ESP32 пині">XSHUT 4, 16, 17</td></tr>
+   <tr><td data-l="Компонент">2 × 18650</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Қоректену 7.4 В</td><td data-l="ESP32 пині">L298N 12V → 5V → VIN</td></tr>
+  </tbody></table></div>
+ </div>
+</div></section>
+</main>
+
+<footer><div class="wrap"><span>Орындаған: Ернат Маратұлы, РиРС 23-11</span><span>KV SNAR 4243 «Автономды роботтарды навигациялау жүйесі», АТУ</span></div></footer>
+<script src="app.js"></script>
+</body>
+</html>
