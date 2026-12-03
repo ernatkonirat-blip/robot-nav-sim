@@ -13,12 +13,13 @@
 <body>
 <header class="top"><div class="wrap">
  <div><h1>Автономды робот навигациясы: симулятор</h1>
- <p>СӨЖ №3, 1-нұсқа · ESP32 + DC моторлар + MPU-9250 + LM393 + VL53L0X · Python браузерде (Pyodide)</p></div>
- <nav aria-label="Бөлімдер"><a href="#sim">Симуляциялар</a><a href="#experiment">Эксперимент</a><a href="#theory">Теория</a><a href="#robot">Робот моделі</a></nav>
+ <p>СӨЖ №3, 1-нұсқа · ESP32 + DC моторлар + MPU-9250 + AS5600 + VL53L0X · Python браузерде (Pyodide)</p></div>
+ <nav aria-label="Бөлімдер"><a href="#sim">Симуляциялар</a><a href="#real">Нақты робот</a><a href="#experiment">Эксперимент</a><a href="#theory">Теория</a><a href="#robot">Робот моделі</a></nav>
 </div></header>
 
 <main>
 <section id="sim" class="band"><div class="wrap">
+ <a class="realbanner" href="#real"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10-5 5V2l5 5L7 17"/></svg><span><b>Нақты роботты осы сайттан басқару</b><small>Bluetooth арқылы қосылып, сол Python кодымен жүргізіңіз</small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
  <div class="modes" id="modes">
   <button class="mode" data-mode="path" aria-pressed="true">
    <svg viewBox="0 0 44 44" aria-hidden="true"><rect x="1" y="1" width="42" height="42" rx="8" fill="var(--zone)" stroke="var(--line)"/><path d="M9 33C14 20 18 30 23 18S33 10 35 12" fill="none" stroke="var(--cob)" stroke-width="2.5" stroke-dasharray="4 3"/><circle cx="9" cy="33" r="3.5" fill="var(--tru)"/><path d="M30 31l5-5m0 0l-1 4m1-4l-4 1" stroke="var(--ins)" stroke-width="2" fill="none"/></svg>
@@ -117,6 +118,101 @@
  </div>
 </div></section>
 
+<section id="real" class="band"><div class="wrap">
+ <h2>Нақты робот: сайттан басқару</h2>
+ <p class="lead">Роботтың миы осы беттің ішіндегі Python-да: одометрия, INS, гибрид бағалау, торлы карта, маршрутпен жүру және кедергіні айналып өту. ESP32 тек көпір: датчиктерді Bluetooth арқылы жібереді де, келген команда бойынша моторлар мен сервоны айналдырады. Робот жанында болмаса, «Виртуал робот» батырмасымен дәл сол Python кодын тексеруге болады.</p>
+ <div class="simgrid">
+  <div>
+   <div class="fig world" id="rwrap"><canvas id="rcv" aria-label="Нақты робот картасы"></canvas><div class="hud" id="rhud"></div>
+    <div class="busy on" id="rbusy"><span class="spin"></span><span id="rbusyText">Python жүктелуде...</span></div></div>
+   <div class="legend" id="rlegend">
+    <label><input type="checkbox" data-r="hyb" checked><span class="sw" style="background:var(--hyb)"></span>Гибрид (робот осыны пайдаланады)</label>
+    <label><input type="checkbox" data-r="odo" checked><span class="sw" style="background:var(--odo)"></span>Одометрия</label>
+    <label><input type="checkbox" data-r="ins" checked><span class="sw" style="background:var(--ins)"></span>INS (IMU)</label>
+    <label><input type="checkbox" data-r="tru" checked><span class="sw" style="background:var(--tru)"></span>Нақты орын (виртуалда)</label>
+    <label><input type="checkbox" data-r="map" checked><span class="sw" style="background:var(--wall)"></span>Торлы карта</label>
+    <label><input type="checkbox" data-r="pts" checked><span class="sw" style="background:var(--warn)"></span>VL53L0X нүктелері</label>
+   </div>
+   <p class="note">Картаны басып маршрут нүктелерін қойыңыз. Робот (0, 0) нүктесінен оңға (+X) қарап бастайды. Тінтуір дөңгелегі картаны үлкейтеді, тартып жылжытуға болады.</p>
+  </div>
+  <aside class="panel stack-v" aria-label="Нақты роботты басқару">
+   <div class="conn"><span class="led" id="rled"></span><b id="rconn">Қосылмаған</b><span class="tm" id="rrate"></span></div>
+   <div class="btns">
+    <button class="pri" id="rBle"><svg viewBox="0 0 24 24"><path d="M7 7l10 10-5 5V2l5 5L7 17"/></svg>Bluetooth арқылы қосылу</button>
+    <button id="rMock"><svg viewBox="0 0 24 24"><rect x="5" y="7" width="14" height="11" rx="3"/><path d="M12 7V4M9 12h.01M15 12h.01M9 16h6"/></svg>Виртуал робот</button>
+    <button id="rDisc" hidden><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>Ажырату</button>
+   </div>
+   <p class="note" id="rnote"></p>
+   <div class="field"><span>Маршрут</span></div>
+   <div class="btns">
+    <button id="rSq"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1"/></svg>Шаршы</button>
+    <input type="number" id="rSide" value="1.0" min="0.3" max="3" step="0.1" aria-label="Шаршы қабырғасы, м" style="width:84px">
+    <button id="rClr"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3"/></svg>Нүктелерді өшіру</button>
+   </div>
+   <div class="btns">
+    <button class="pri" id="rGo"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg>Бастау</button>
+    <button class="danger" id="rHalt"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Тоқтату</button>
+    <button id="rReset"><svg viewBox="0 0 24 24"><path d="M20 11a8.1 8.1 0 0 0-15.5-2M4 5v4h4M4 13a8.1 8.1 0 0 0 15.5 2M20 19v-4h-4"/></svg>Нөлдеу</button>
+    <button id="rCsv"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>CSV</button>
+   </div>
+   <div class="field"><span>Қолмен басқару <small style="font-weight:400;color:var(--mut)">· W A S D немесе бағыттауыштар</small></span></div>
+   <div class="drive">
+    <div class="pad" id="rpad">
+     <span></span><button data-l="1" data-r="1" aria-label="Алға"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button><span></span>
+     <button data-l="-1" data-r="1" aria-label="Солға бұрылу"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5"/></svg></button>
+     <button class="danger" data-l="0" data-r="0" aria-label="Тоқта"><svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/></svg></button>
+     <button data-l="1" data-r="-1" aria-label="Оңға бұрылу"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7M21 4v5h-5"/></svg></button>
+     <span></span><button data-l="-1" data-r="-1" aria-label="Артқа"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12l7 7 7-7"/></svg></button><span></span>
+    </div>
+    <div class="stack-v" style="gap:8px">
+     <label class="field"><span>Жылдамдық: <b id="rSpv">70</b>%</span><input type="range" id="rSpeed" min="30" max="100" step="5" value="70"></label>
+     <label class="chips"><label><input type="checkbox" id="rRadar" checked>Радар (тоқтағанда сканерлеу)</label></label>
+    </div>
+   </div>
+   <div class="kv" id="rkv">
+    <div>Күйі<b id="kSt">—</b></div><div>Алдында (VL53L0X)<b id="kFr">—</b></div>
+    <div>Гибрид x, y<b id="kHy">—</b></div><div>Бағыт: гиро / энкодер<b id="kTh">—</b></div>
+    <div>Одометрия x, y<b id="kOd">—</b></div><div>INS x, y<b id="kIn">—</b></div>
+    <div>Дөңгелек жолы Л / О<b id="kWh">—</b></div><div>Датчиктер<b id="kSn">—</b></div>
+   </div>
+  </aside>
+ </div>
+
+ <div class="realinfo">
+  <figure class="photo"><img src="img/robot_top.jpg" alt="Ернаттың роботы үстінен: ESP32, L298N, MPU-9250, екі DC мотор" loading="lazy" width="900" height="1200"><figcaption>Прототип: ESP32, L298N, MPU-9250, екі DC редукторлы мотор, алдыңғы бағыттаушы дөңгелек</figcaption></figure>
+  <figure class="photo"><img src="img/robot_parts.jpg" alt="Роботтың бөлшектері: шасси, L298N, ESP32, MPU-9250" loading="lazy" width="900" height="1200"><figcaption>Құрастыру алдындағы бөлшектер</figcaption></figure>
+  <div class="card stack-v">
+   <h3>Қалай қосылады</h3>
+   <ol class="steps">
+    <li>ESP32-ге <a href="firmware/robot_ble_bridge/robot_ble_bridge.ino" download>robot_ble_bridge.ino</a> жүктеңіз. Arduino IDE: кітапханалар ESP32Servo және VL53L0X (Pololu), Tools → Partition Scheme → «Huge APP».</li>
+    <li>Роботты қосыңыз да, 2 секунд қозғалтпаңыз: гироскоп калибрленеді.</li>
+    <li>Компьютерде немесе Android телефонда Chrome (не Edge) ашып, Bluetooth-ты қосыңыз. iPhone-дағы Safari Web Bluetooth-ты қолдамайды.</li>
+    <li>«Bluetooth арқылы қосылу» → тізімнен <b>NavRobot</b> таңдаңыз.</li>
+    <li>Маршрут қойып, «Бастау» басыңыз. Жүріп болған соң «CSV» арқылы үш әдістің деректерін есепке алыңыз.</li>
+   </ol>
+   <svg class="arch" viewBox="0 0 520 150" role="img" aria-label="Жүйе құрылымы: ESP32 мен сайттағы Python Bluetooth арқылы байланысады">
+    <rect x="6" y="18" width="170" height="114" rx="10" fill="var(--zone)" stroke="var(--line)"/>
+    <text x="91" y="42" text-anchor="middle" font-weight="700" fill="var(--ink)" font-size="14">ESP32 (көпір)</text>
+    <text x="91" y="64" text-anchor="middle" fill="var(--mut)" font-size="12">AS5600 × 2 · MPU-9250</text>
+    <text x="91" y="82" text-anchor="middle" fill="var(--mut)" font-size="12">VL53L0X + SG90 серво</text>
+    <text x="91" y="100" text-anchor="middle" fill="var(--mut)" font-size="12">L298N → 2 DC мотор</text>
+    <text x="91" y="118" text-anchor="middle" fill="var(--mut)" font-size="12">200 Гц оқу, 20 Гц жіберу</text>
+    <rect x="344" y="18" width="170" height="114" rx="10" fill="var(--zone)" stroke="var(--cob)"/>
+    <text x="429" y="42" text-anchor="middle" font-weight="700" fill="var(--ink)" font-size="14">Сайт: Python</text>
+    <text x="429" y="64" text-anchor="middle" fill="var(--mut)" font-size="12">одометрия · INS · гибрид</text>
+    <text x="429" y="82" text-anchor="middle" fill="var(--mut)" font-size="12">торлы карта (log-odds)</text>
+    <text x="429" y="100" text-anchor="middle" fill="var(--mut)" font-size="12">маршрут + айналып өту</text>
+    <text x="429" y="118" text-anchor="middle" fill="var(--mut)" font-size="12">CSV лог</text>
+    <path d="M182 58H336" stroke="var(--hyb)" stroke-width="2.5"/><path d="M336 58l-8-5v10z" fill="var(--hyb)"/>
+    <text x="259" y="50" text-anchor="middle" fill="var(--ink)" font-size="12">телеметрия 20 байт</text>
+    <path d="M338 96H188" stroke="var(--ins)" stroke-width="2.5"/><path d="M188 96l8-5v10z" fill="var(--ins)"/>
+    <text x="263" y="116" text-anchor="middle" fill="var(--ink)" font-size="12">мотор %, серво режимі</text>
+    <text x="259" y="80" text-anchor="middle" fill="var(--mut)" font-size="11">Bluetooth LE</text>
+   </svg>
+  </div>
+ </div>
+</div></section>
+
 <section id="experiment" class="band alt"><div class="wrap">
  <h2>Эксперименттік зерттеу</h2>
  <p class="lead">Таңдалған симуляция үш сенсор сценарийімен (S1, S2, S3) бірнеше рет қайталанады. Әр жолы шу басқаша (seed 1…N). Барлық есептеуді Python жасайды, нәтиже: орташа мән ± стандартты ауытқу.</p>
@@ -209,13 +305,13 @@
  <div class="robotgrid">
   <svg class="rsvg" id="rsvg" viewBox="-135 -112 430 224" role="img" aria-label="Роботтың үстінен көрінісі"></svg>
   <div class="scroll"><table class="stack"><thead><tr><th>Компонент</th><th style="text-align:left">Қызметі</th><th>ESP32 пині</th></tr></thead><tbody>
-   <tr><td data-l="Компонент">ESP32 DevKit</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Есептеу, Wi-Fi басқару беті</td><td data-l="ESP32 пині">—</td></tr>
+   <tr><td data-l="Компонент">ESP32 DevKit</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Датчик пен мотор көпірі, Bluetooth LE (NavRobot)</td><td data-l="ESP32 пині">—</td></tr>
    <tr><td data-l="Компонент">L298N</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Екі моторды басқару</td><td data-l="ESP32 пині">25, 26, 27, 14, 13, 33</td></tr>
    <tr><td data-l="Компонент">2 × DC редукторлы мотор</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Дифференциалды жетек, дөңгелек r = 33 мм</td><td data-l="ESP32 пині">L298N OUT1–OUT4</td></tr>
    <tr><td data-l="Компонент">MPU-9250</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Гироскоп, акселерометр (INS)</td><td data-l="ESP32 пині">SDA 21, SCL 22 (0x68)</td></tr>
-   <tr><td data-l="Компонент">2 × LM393 энкодер</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Дөңгелек айналымы, 20 имп./айн.</td><td data-l="ESP32 пині">34, 35</td></tr>
+   <tr><td data-l="Компонент">2 × AS5600 (HW-993)</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Магниттік энкодер, 4096 бөлік/айн., бағытты өзі анықтайды</td><td data-l="ESP32 пині">сол: 21/22, оң: 18/19 (0x36)</td></tr>
    <tr><td data-l="Компонент">VL53L0X</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Кедергіге дейінгі қашықтық (ToF, 2 м)</td><td data-l="ESP32 пині">SDA 21, SCL 22 (0x29)</td></tr>
-   <tr><td data-l="Компонент">+2 VL53L0X (қосымша)</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Бүйірлер ±45°, адресті XSHUT арқылы ауыстыру</td><td data-l="ESP32 пині">XSHUT 4, 16, 17</td></tr>
+   <tr><td data-l="Компонент">SG90 серво</td><td data-l="Қызметі" style="text-align:left;white-space:normal">VL53L0X-ті 30°–150° бұрып сканерлейді</td><td data-l="ESP32 пині">сигнал 23, қуат 5V</td></tr>
    <tr><td data-l="Компонент">2 × 18650</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Қоректену 7.4 В</td><td data-l="ESP32 пині">L298N 12V → 5V → VIN</td></tr>
   </tbody></table></div>
  </div>
@@ -224,5 +320,6 @@
 
 <footer><div class="wrap"><span>Орындаған: Ернат Маратұлы, РиРС 23-11</span><span>KV SNAR 4243 «Автономды роботтарды навигациялау жүйесі», АТУ</span></div></footer>
 <script src="app.js"></script>
+<script src="real.js"></script>
 </body>
 </html>

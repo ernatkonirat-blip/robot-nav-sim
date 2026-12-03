@@ -2,7 +2,7 @@
    sim/ папкасындағы Python кодын өзгеріссіз іске қосады, бетті қатырмау үшін бөлек ағында (Web Worker). */
 importScripts('https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js');
 
-const FILES = ['__init__.py', 'config.py', 'world.py', 'robot.py', 'sensors.py', 'localization.py', 'mapping.py', 'planner.py', 'runner.py'];
+const FILES = ['__init__.py', 'config.py', 'world.py', 'robot.py', 'sensors.py', 'localization.py', 'mapping.py', 'planner.py', 'runner.py', 'real.py'];
 let py = null;
 
 async function init() {
@@ -20,7 +20,38 @@ async function init() {
 import sys, json
 sys.path.insert(0, "/home/pyodide")
 from sim.runner import run_simulation, run_batch
+from sim.real import Brain, MockRobot
 import js
+
+_brain = Brain()
+_mock = None
+
+def _real(args_json):
+    """Нақты робот: телеметрия -> Python миы -> моторларға команда."""
+    global _mock
+    a = json.loads(args_json)
+    op = a.get("op")
+    if op == "tick":
+        out = _brain.step(a["tels"])
+    elif op == "mock":
+        if _mock is None:
+            _mock = MockRobot()
+        out = _brain.step([_mock.step(_brain.cmd_packet())])
+        out["truth"] = _mock.truth()
+    elif op == "mock_new":
+        _mock = MockRobot(int(a.get("seed", 7)))
+        _brain.command({"op": "reset"})
+        out = _brain.snapshot()
+        out["world"] = _mock.world.describe()
+    elif op == "mock_off":
+        _mock = None
+        _brain.command({"op": "halt"})
+        out = _brain.snapshot()
+    elif op == "csv":
+        return json.dumps({"csv": _brain.csv()})
+    else:
+        out = _brain.command(a)
+    return json.dumps(out)
 
 def _run(args_json):
     a = json.loads(args_json)
@@ -40,7 +71,7 @@ onmessage = async e => {
   const { id, type, args } = e.data;
   try {
     await ready;
-    const fn = py.globals.get(type === 'batch' ? '_batch' : '_run');
+    const fn = py.globals.get(type === 'batch' ? '_batch' : type === 'real' ? '_real' : '_run');
     const out = type === 'batch' ? fn(JSON.stringify(args), id) : fn(JSON.stringify(args));
     fn.destroy();
     postMessage({ id, ok: true, json: out });

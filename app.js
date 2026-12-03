@@ -74,6 +74,7 @@ worker.onmessage = e => {
 function callPy(type, args, onProgress) {
   return new Promise((resolve, reject) => { const id = ++reqId; pending.set(id, { resolve, reject, onProgress }); worker.postMessage({ id, type, args }); });
 }
+window.NAV = { callPy, drawRobot, col, fit, isReady: () => pyReady };
 const clampPts = P => P.slice(0, 400).map(p => [Math.max(-4, Math.min(4, +p[0])), Math.max(-4, Math.min(4, +p[1]))]);
 
 /* ---------- Python-ға сұрау ---------- */
