@@ -103,7 +103,9 @@ class Brain:
             self.n_tel, self.rate_t = 0, m["t"]
         self.flags = int(m.get("fl", 0))
         if self.prev is None:
-            self.prev, self.t, self.t0 = m, m["t"], m["t"]
+            self.prev, self.t = m, m["t"]
+            if self.t0 is None:
+                self.t0 = m["t"]
             return
         dt = min(0.5, max(1e-3, m["t"] - self.t))
         self.t = m["t"]
@@ -112,8 +114,8 @@ class Brain:
         dR = P["sign_r"] * (m["eR"] - self.prev["eR"]) * k
         dg = P["sign_g"] * (m["g"] - self.prev["g"])
         self.prev = m
-        if abs(dL) > 0.3 or abs(dR) > 0.3:        # байланыс үзілісінен кейінгі секіріс
-            dL = dR = 0.0
+        if abs(dL) > 0.3 or abs(dR) > 0.3 or abs(dg) > 1.5:   # байланыс үзілісі / ESP32 қайта жүктелуі
+            dL = dR = dg = 0.0
         self.dl += dL
         self.dr += dR
         ds = (dL + dR) / 2
@@ -216,6 +218,11 @@ class Brain:
                 self.state = "manual"              # қолмен басқару автоматты тоқтатады
             elif self.state in ("idle", "done", "fail") and (l or r):
                 self.state = "manual"
+        elif op == "rebase":                       # қайта қосылды: жаңа телеметрияны бастапқы деп аламыз
+            self.prev = None
+            self.cmd = [0, 0]
+            if self.state in AUTO:
+                self.state = "idle"
         elif op == "radar":
             self.radar = bool(a.get("on", True))
         elif op == "params":

@@ -145,3 +145,5 @@ button.danger{background:var(--warn);border-color:var(--warn);color:#fff}
 .steps a{color:var(--cobt);font-weight:600}
 .arch{width:100%;height:auto;font-family:"Segoe UI",sans-serif}
 [hidden]{display:none!important}
+.rlog{max-height:150px;overflow:auto;font:12px/1.45 Consolas,monospace;background:var(--zone);border:1px solid var(--line);border-radius:8px;padding:6px 8px;white-space:pre-wrap}
+.rlog .w{color:var(--warn);font-weight:600}.rlog .g{color:var(--hyb)}

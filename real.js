@@ -22,6 +22,19 @@ const keys = new Set();
 
 const py = args => NAV.callPy('real', args);
 
+/* ---------- журнал ---------- */
+const logLines = [];
+let lastCmdTxt = '', lastTelT = 0, userDisc = false, reconnecting = false, sawBoot = null;
+function rlog(msg, cls) {
+  const d = new Date(), ts = d.toTimeString().slice(0, 8);
+  logLines.push(ts + '  ' + msg);
+  if (logLines.length > 200) logLines.shift();
+  const el = $('rlog'), row = document.createElement('div');
+  row.textContent = ts + '  ' + msg; if (cls) row.className = cls;
+  el.appendChild(row); while (el.children.length > 200) el.firstChild.remove();
+  el.scrollTop = el.scrollHeight;
+}
+
 /* ---------- Python дайын болғанда ---------- */
 const readyIv = setInterval(() => {
   if (!NAV.isReady()) return;
@@ -51,29 +64,65 @@ async function connectBle() {
     await stopMock();
     dev = d;
     dev.addEventListener('gattserverdisconnected', onDisc);
+    userDisc = false;
     setConn('Қосылуда...', '');
-    const gatt = await dev.gatt.connect();
-    const svc = await gatt.getPrimaryService(SVC);
-    const tel = await svc.getCharacteristic(TEL);
-    cmdChar = await svc.getCharacteristic(CMD);
+    rlog('Құрылғы таңдалды: ' + (dev.name || 'NavRobot'));
     apply(await py({ op: 'reset' }));
     clearTrails();
-    tel.addEventListener('characteristicvaluechanged', onTel);
-    await tel.startNotifications();
+    await openGatt();
     src = 'ble';
     setConn('Қосылды: ' + (dev.name || 'NavRobot'), 'on');
   } catch (e) {
-    if (e.name !== 'NotFoundError') $('rnote').textContent = 'Қосылмады: ' + e.message;
+    if (e.name !== 'NotFoundError') { $('rnote').textContent = 'Қосылмады: ' + e.message; rlog('Қосылмады: ' + e.message, 'w'); }
     if (src !== 'ble') setConn('Қосылмаған', '');
   }
 }
-function onDisc() {
-  if (src === 'ble') { src = null; setConn('Байланыс үзілді', ''); py({ op: 'halt' }).then(apply); }
-  cmdChar = null;
+async function openGatt() {
+  const gatt = await dev.gatt.connect();
+  const svc = await gatt.getPrimaryService(SVC);
+  const tel = await svc.getCharacteristic(TEL);
+  cmdChar = await svc.getCharacteristic(CMD);
+  tel.removeEventListener('characteristicvaluechanged', onTel);
+  tel.addEventListener('characteristicvaluechanged', onTel);
+  await tel.startNotifications();
+  sawBoot = null; lastTelT = performance.now();
+  rlog('Bluetooth қосылды, телеметрия күтілуде', 'g');
+}
+async function onDisc() {
+  cmdChar = null; queue = [];
+  if (src !== 'ble') return;
+  const gap = lastTelT ? ((performance.now() - lastTelT) / 1000).toFixed(1) : '?';
+  rlog('Байланыс үзілді. Соңғы команда: ' + (lastCmdTxt || 'жоқ') + '. Соңғы телеметриядан ' + gap + ' с өтті.', 'w');
+  apply(await py({ op: 'halt' }));
+  if (userDisc || reconnecting) return;
+  reconnecting = true;
+  setConn('Қайта қосылуда...', '');
+  for (let i = 1; i <= 6 && src === 'ble' && !userDisc; i++) {
+    await new Promise(r => setTimeout(r, 1200));
+    try {
+      rlog('Қайта қосылу әрекеті ' + i + '/6');
+      await openGatt();
+      apply(await py({ op: 'rebase' }));
+      setConn('Қосылды: ' + (dev.name || 'NavRobot'), 'on');
+      reconnecting = false;
+      return;
+    } catch (e) { rlog('Әрекет сәтсіз: ' + e.message); }
+  }
+  reconnecting = false;
+  src = null;
+  setConn('Байланыс үзілді', '');
+  rlog('Қайта қосыла алмады. Робот қосулы ма, батарея зарядталған ба, тексеріңіз.', 'w');
 }
 function onTel(ev) {
   const v = ev.target.value;
   if (v.byteLength < 20) return;
+  lastTelT = performance.now();
+  const fl = v.getUint8(17);
+  if (sawBoot === null) {
+    sawBoot = !!(fl & 32);
+    if (sawBoot) rlog('ESP32 жаңа ғана қайта жүктелген (15 с ішінде). Себебі көбіне қуат: моторлар іске қосылғанда кернеу түседі.', 'w');
+    else rlog('Телеметрия келіп жатыр', 'g');
+  }
   queue.push({
     eL: v.getInt32(0, true), eR: v.getInt32(4, true), g: v.getInt32(8, true) / 1e4,
     ax: v.getInt16(12, true) / 1000, tof: v.getUint16(14, true), ta: v.getUint8(16),
@@ -93,17 +142,22 @@ async function pump() {
 async function sendCmd(c) {
   if (src !== 'ble' || !cmdChar) return;
   pendingCmd = new Uint8Array([0xA5, c[0] & 255, c[1] & 255, c[2] & 255, c[3] & 255]);
+  const txt = 'мотор ' + c[0] + ' / ' + c[1] + ', серво ' + ['алға', 'радар', 'скан'][c[2]];
+  if (txt !== lastCmdTxt) rlog('Команда: ' + txt);
+  lastCmdTxt = txt;
   if (writing) return;
   writing = true;
   while (pendingCmd) {
     const b = pendingCmd; pendingCmd = null;
     try { await (cmdChar.writeValueWithoutResponse ? cmdChar.writeValueWithoutResponse(b) : cmdChar.writeValue(b)); }
-    catch (e) { break; }
+    catch (e) { rlog('Команда жіберілмеді: ' + e.message, 'w'); break; }
   }
   writing = false;
 }
 async function disconnect() {
+  userDisc = true;
   if (src === 'mock') { await stopMock(); setConn('Қосылмаған', ''); return; }
+  rlog('Пайдаланушы ажыратты');
   if (dev && dev.gatt.connected) { await sendCmd([0, 0, 0, 0]); dev.gatt.disconnect(); }
   src = null; setConn('Қосылмаған', '');
 }
@@ -317,6 +371,10 @@ $('rCsv').onclick = async () => {
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
   a.download = 'robot_log.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 };
+$('rLogCopy').onclick = () => {
+  const t = logLines.join('\n') || 'журнал бос';
+  (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => rlog('Журнал көшірілді', 'g')).catch(() => rlog('Көшіру мүмкін болмады'));
+};
 $('rRadar').onchange = () => py({ op: 'radar', on: $('rRadar').checked }).then(apply);
 $('rSpeed').oninput = () => { speed = +$('rSpeed').value; $('rSpv').textContent = speed; };
 document.querySelectorAll('#rlegend input').forEach(i => i.onchange = () => { show[i.dataset.r] = i.checked; dirty = true; });
@@ -355,4 +413,5 @@ addEventListener('keyup', e => { const k = KEYMAP[e.code]; if (k && keys.delete(
 addEventListener('blur', () => { if (keys.size) { keys.clear(); keyDrive(); } });
 
 setConn('Қосылмаған', '');
+rlog('Дайын. Bluetooth арқылы қосылыңыз немесе виртуал роботты іске қосыңыз.');
 })();

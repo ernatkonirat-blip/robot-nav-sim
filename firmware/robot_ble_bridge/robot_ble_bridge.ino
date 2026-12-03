@@ -30,6 +30,7 @@
 #include <BLEDevice.h>
 #include <BLEServer.h>
 #include <BLE2902.h>
+#include "esp_system.h"
 
 // ---------- пиндер ----------
 const int ENA = 25, IN1 = 26, IN2 = 27;
@@ -150,11 +151,22 @@ void scannerStep() {
 }
 
 // ================= BLE =================
+const char* bleReason(int r) {
+  switch (r) {
+    case 0x08: return "байланыс уақыты бітті (сигнал әлсіз немесе компьютер жауап бермеді)";
+    case 0x13: return "сайт/компьютер өзі ажыратты";
+    case 0x16: return "ESP32 өзі ажыратты";
+    case 0x3E: return "байланыс орнамады";
+    default:   return "басқа себеп";
+  }
+}
 class SrvCb : public BLEServerCallbacks {
-  void onConnect(BLEServer *s) override { bleConnected = true; }
-  void onDisconnect(BLEServer *s) override {
+  void onConnect(BLEServer *s) override { bleConnected = true; Serial.println("[BLE] қосылды"); }
+  void onDisconnect(BLEServer *s, esp_ble_gatts_cb_param_t *param) override {
     bleConnected = false;
     cmdL = cmdR = 0; cmdMode = 0;
+    int r = param ? param->disconnect.reason : -1;
+    Serial.printf("[BLE] ажырады, себебі 0x%02X: %s\n", r, bleReason(r));
     BLEDevice::startAdvertising();            // қайта қосылуға дайын
   }
 };
@@ -167,6 +179,11 @@ class CmdCb : public BLECharacteristicCallbacks {
     cmdMode = (uint8_t)v[3];
     cmdSeq = (uint8_t)v[4];
     cmdT = millis();
+    static int pl = 999, pr = 999, pm = -1;
+    if (cmdL != pl || cmdR != pr || cmdMode != pm) {
+      Serial.printf("[CMD] мотор %d %d, серво режимі %d\n", (int)cmdL, (int)cmdR, (int)cmdMode);
+      pl = cmdL; pr = cmdR; pm = cmdMode;
+    }
   }
 };
 
@@ -176,7 +193,8 @@ void sendTelemetry() {
   int16_t ax = axN ? (int16_t)(axSum / axN * 1000.0f) : 0;
   axSum = 0; axN = 0;
   uint8_t fl = (mpuOk ? 1 : 0) | (tofOk ? 2 : 0) | ((okL && (magL & 0x20)) ? 4 : 0) |
-               ((okR && (magR & 0x20)) ? 8 : 0) | (scanMode == 2 ? 16 : 0);
+               ((okR && (magR & 0x20)) ? 8 : 0) | (scanMode == 2 ? 16 : 0) |
+               (millis() < 15000 ? 32 : 0);   // жаңа ғана қосылды (қайта жүктелуді анықтау үшін)
   memcpy(p + 0, &eL, 4); memcpy(p + 4, &eR, 4); memcpy(p + 8, &g, 4);
   memcpy(p + 12, &ax, 2); memcpy(p + 14, &tofMM, 2);
   p[16] = tofAng; p[17] = fl; p[18] = doneSeq; p[19] = telCount++;
@@ -186,8 +204,23 @@ void sendTelemetry() {
 }
 
 // ================= setup / loop =================
+const char* resetText(esp_reset_reason_t r) {
+  switch (r) {
+    case ESP_RST_POWERON:  return "қуат қосылды (қалыпты)";
+    case ESP_RST_BROWNOUT: return "КЕРНЕУ ТҮСІП КЕТТІ (brownout) — моторлар/серво қуатты тартып алды";
+    case ESP_RST_PANIC:    return "бағдарлама қатесі (panic)";
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT:      return "watchdog: бағдарлама тұрып қалды";
+    case ESP_RST_SW:       return "бағдарлама өзі қайта қосты";
+    default:               return "басқа";
+  }
+}
+
 void setup() {
   Serial.begin(115200);
+  delay(200);
+  Serial.printf("\n=== ESP32 қосылды. Қайта жүктелу себебі: %s ===\n", resetText(esp_reset_reason()));
   int pins[] = {ENA, IN1, IN2, ENB, IN3, IN4};
   for (int p : pins) { pinMode(p, OUTPUT); digitalWrite(p, LOW); }
   drive(0, 0);
