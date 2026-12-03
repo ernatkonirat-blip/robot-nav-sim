@@ -41,7 +41,20 @@ const readyIv = setInterval(() => {
   clearInterval(readyIv);
   $('rbusy').classList.remove('on');
   py({ op: 'radar', on: $('rRadar').checked }).then(apply);
+  sendSigns(false);
 }, 300);
+
+/* ---------- датчик белгілері (браузерде сақталады) ---------- */
+const SG = { sgL: 'sign_l', sgR: 'sign_r', sgG: 'sign_g', sgA: 'sign_a' };
+try { const v = JSON.parse(localStorage.getItem('navSigns') || '{}'); for (const id in SG) $(id).checked = !!v[id]; } catch (e) {}
+function sendSigns(log) {
+  const p = {}, keep = {};
+  for (const id in SG) { p[SG[id]] = $(id).checked ? -1 : 1; keep[id] = $(id).checked; }
+  try { localStorage.setItem('navSigns', JSON.stringify(keep)); } catch (e) {}
+  py({ op: 'params', p }).then(apply);
+  if (log) rlog('Белгілер: сол энк. ' + p.sign_l + ', оң энк. ' + p.sign_r + ', гиро ' + p.sign_g + ', акселерометр ' + p.sign_a);
+}
+for (const id in SG) $(id).onchange = () => sendSigns(true);
 
 $('rnote').textContent = navigator.bluetooth
   ? 'Bluetooth: Chrome немесе Edge (Windows, macOS, Android). Робот жоқ болса, «Виртуал робот» сол Python кодын тексереді.'
@@ -194,8 +207,13 @@ function push(a, x, y) {
   const l = a[a.length - 1];
   if (!l || Math.hypot(l[0] - x, l[1] - y) > 0.004) { a.push([x, y]); if (a.length > 6000) a.shift(); }
 }
+let lastSt = '';
 function apply(o) {
   if (!o) return;
+  if (o.st !== lastSt) {
+    if (lastSt) rlog('Күй: ' + o.stx + (o.st === 'fail' && o.why ? '. ' + o.why : ''), o.st === 'fail' ? 'w' : o.st === 'done' ? 'g' : '');
+    lastSt = o.st;
+  }
   S = o;
   if (o.t > 0 || o.st !== 'idle') {
     push(trail.hyb, o.x, o.y); push(trail.odo, o.xo, o.yo); push(trail.ins, o.xi, o.yi);
@@ -243,7 +261,7 @@ function panel() {
     $('kSn').className = miss.length ? 'bad' : 'ok';
   } else { $('kSn').textContent = '—'; $('kSn').className = ''; }
   if (src === 'ble') $('rrate').textContent = o.rate ? o.rate.toFixed(0) + ' Гц' : '';
-  $('rhud').innerHTML = `<b>${o.stx}</b> · t = ${o.t.toFixed(1)} с<br>Нүкте: ${o.wps.length ? Math.min(o.wi + 1, o.wps.length) + ' / ' + o.wps.length : 'жоқ'} · CSV: ${o.nlog} жол`;
+  $('rhud').innerHTML = `<b>${o.stx}</b> · t = ${o.t.toFixed(1)} с<br>${o.st === 'fail' && o.why ? '<span style="color:var(--warn)">' + o.why + '</span><br>' : ''}Нүкте: ${o.wps.length ? Math.min(o.wi + 1, o.wps.length) + ' / ' + o.wps.length : 'жоқ'} · CSV: ${o.nlog} жол`;
 }
 
 /* ---------- сурет ---------- */

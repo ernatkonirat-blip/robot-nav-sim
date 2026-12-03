@@ -147,3 +147,5 @@ button.danger{background:var(--warn);border-color:var(--warn);color:#fff}
 [hidden]{display:none!important}
 .rlog{max-height:150px;overflow:auto;font:12px/1.45 Consolas,monospace;background:var(--zone);border:1px solid var(--line);border-radius:8px;padding:6px 8px;white-space:pre-wrap}
 .rlog .w{color:var(--warn);font-weight:600}.rlog .g{color:var(--hyb)}
+.rset{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--zone)}
+.rset summary{cursor:pointer;font-weight:600}.rset p{margin:8px 0}

@@ -84,6 +84,9 @@ class Brain:
         self.rescan = False
         self.adv0 = (0.0, 0.0)
         self.prog = (0.0, 0.0, 0.0)
+        self.why = ""
+        self.back_t = 0.0
+        self.rot_t = None
         self.log = []
         self.map_t = -9.0
         self.n_tel = 0
@@ -199,7 +202,7 @@ class Brain:
             self.wps = [(s, 0.0), (s, s), (0.0, s), (0.0, 0.0)]
             self.state = "idle"
         elif op == "go" and self.wps:
-            self.wi, self.avoid_n = 0, 0
+            self.wi, self.avoid_n, self.why, self.rot_t = 0, 0, "", None
             self.manual = [0, 0]
             self.scan_req = None
             self.reset_prog()
@@ -246,11 +249,32 @@ class Brain:
         w = int(max(P["turn_min"], min(P["turn_max"], abs(e) * 80)))
         return [-w, w] if e > 0 else [w, -w]
 
+    def fail(self, why):
+        self.state, self.why, self.cmd = "fail", why, [0, 0]
+
+    def enter_back(self):
+        self.adv0 = (self.X, self.Y)
+        self.back_t = self.t or 0.0
+        self.state = "back"
+
+    def rot_guard(self, rotating):
+        """Орнында бұрылу 7 с-тан ұзаққа созылса — гироскоп белгісі кері немесе дөңгелек тайып жатыр."""
+        now = self.t or 0.0
+        if not rotating:
+            self.rot_t = None
+            return False
+        if self.rot_t is None:
+            self.rot_t = now
+        if now - self.rot_t > 7.0:
+            self.fail("7 с бұрылып, қажетті бағытқа жете алмады. Гироскоп белгісін тексеріңіз (Баптау).")
+            return True
+        return False
+
     def begin_scan(self):
         self.cmd = [0, 0]
         self.avoid_n += 1
         if self.avoid_n > P["max_avoid"]:
-            self.state = "fail"
+            self.fail("Бір нүкте үшін айналып өту әрекеттері бітті.")
             return
         for k in self.dist:
             self.dist[k] = None
@@ -317,21 +341,24 @@ class Brain:
                     if abs(e) > 0.6:
                         cmd = self.rotate(e)
                         self.reset_prog()
+                        if self.rot_guard(True):
+                            cmd = [0, 0]
                     elif f is not None and f < P["avoid"] and f < dist + 0.15:
                         self.begin_scan()
                     else:
+                        self.rot_guard(False)
                         v = P["slow"] if dist < 0.2 else P["base"]
                         c = int(P["kp"] * e)
                         cmd = [v - c, v + c]
                         if self.stuck():
-                            self.adv0 = (self.X, self.Y)
-                            self.state = "back"
+                            self.enter_back()
         elif st == "scan":
             if self.scan_req is None:
                 self.choose()
         elif st == "turn":
             e = wrap(self.turn_target - th)
             if abs(e) < 0.08:
+                self.rot_guard(False)
                 if self.rescan:
                     self.begin_scan()
                 else:
@@ -340,6 +367,8 @@ class Brain:
                     self.state = "adv"
             else:
                 cmd = self.rotate(e)
+                if self.rot_guard(True):
+                    cmd = [0, 0]
         elif st == "adv":
             f = self.front_now()
             if f is not None and f < P["stop"]:
@@ -351,11 +380,16 @@ class Brain:
                 c = int(P["kp"] * wrap(self.turn_target - th))
                 cmd = [P["base"] - c, P["base"] + c]
                 if self.stuck():
-                    self.adv0 = (self.X, self.Y)
-                    self.state = "back"
+                    self.enter_back()
         elif st == "back":
             if math.hypot(self.X - self.adv0[0], self.Y - self.adv0[1]) >= P["back"]:
                 self.begin_scan()
+            elif (self.t or 0.0) - self.back_t > 2.0:
+                # 2 с артқа жүрсе де энкодер жылжуды көрмеді -> энкодерге сенуге болмайды
+                if math.hypot(self.X - self.adv0[0], self.Y - self.adv0[1]) < 0.02:
+                    self.fail("Моторлар айналды, бірақ энкодерлер жылжуды көрмеді. Энкодер белгілерін тексеріңіз (Баптау) немесе магнит күйін.")
+                else:
+                    self.begin_scan()
             else:
                 cmd = [-50, -50]
         else:                                      # қолмен немесе күту
@@ -392,7 +426,8 @@ class Brain:
         out = dict(
             cmd=self.cmd_packet(), st=self.state, stx=STATES.get(self.state, ""),
             x=self.X, y=self.Y, th=self.th_g, xo=self.Xo, yo=self.Yo, the=self.th_e, xi=self.Xi, yi=self.Yi,
-            front=self.front_now(), servo=self.servo, wi=self.wi, wps=self.wps, blocked=self.blocked,
+            front=self.front_now(), servo=self.servo, why=self.why,
+            signs=[P["sign_l"], P["sign_r"], P["sign_g"], P["sign_a"]], wi=self.wi, wps=self.wps, blocked=self.blocked,
             fl=self.flags, dl=self.dl, dr=self.dr, rate=round(self.rate, 1), radar=self.radar,
             dist=[self.dist[a] for a in SCAN_ANG], pts=self.new_pts, t=0.0 if self.t is None else self.t - self.t0,
             nlog=len(self.log),
