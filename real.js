@@ -42,6 +42,7 @@ const readyIv = setInterval(() => {
   $('rbusy').classList.remove('on');
   py({ op: 'radar', on: $('rRadar').checked }).then(apply);
   sendSigns(false);
+  sendMotor(false);
 }, 300);
 
 /* ---------- датчик белгілері (браузерде сақталады) ---------- */
@@ -55,6 +56,14 @@ function sendSigns(log) {
   if (log) rlog('Белгілер: сол энк. ' + p.sign_l + ', оң энк. ' + p.sign_r + ', гиро ' + p.sign_g + ', акселерометр ' + p.sign_a);
 }
 for (const id in SG) $(id).onchange = () => sendSigns(true);
+try { $('rMotor').value = localStorage.getItem('navMotor') || 'dc'; } catch (e) {}
+function sendMotor(log) {
+  const m = $('rMotor').value;
+  try { localStorage.setItem('navMotor', m); } catch (e) {}
+  py({ op: 'motor', m }).then(apply);
+  if (log) rlog('Мотор түрі: ' + $('rMotor').selectedOptions[0].textContent);
+}
+$('rMotor').onchange = () => sendMotor(true);
 
 $('rnote').textContent = navigator.bluetooth
   ? 'Bluetooth: Chrome немесе Edge (Windows, macOS, Android). Робот жоқ болса, «Виртуал робот» сол Python кодын тексереді.'

@@ -23,9 +23,8 @@ FOV = math.radians(25)
 
 P = dict(
     r=0.033, b=0.13, s_off=0.05,     # дөңгелек радиусы, дөңгелектер арасы, сенсордың алға ығысуы (м)
-    ticks=4096,                      # 28BYJ-48: дөңгелектің бір айналымы = 4096 жарты қадам
-    vmax=0.045,                      # 100 % жылдамдық (900 жарты қадам/с), м/с
-    base=85, slow=60, turn_max=90, turn_min=55, kp=110.0, back_pct=80, back_time=5.0, rot_limit=25.0,
+    motor="dc", ticks=20, vmax=0.26,
+    base=60, slow=45, turn_max=60, turn_min=42, kp=70.0, back_pct=50, back_time=2.0, rot_limit=10.0,
     wp_tol=0.06,                     # нүктеге жетті, м
     avoid=0.30,                      # осыдан жақын кедергі -> сканерлеу, м
     stop=0.15,                       # айналып өту кезінде осыдан жақын -> тоқта, м
@@ -33,6 +32,21 @@ P = dict(
     adv=0.35, back=0.12, max_avoid=25,
     sign_l=1, sign_r=1, sign_g=1, sign_a=1,
 )
+
+# Мотор түріне қарай баптаулар
+PROFILES = {
+    # DC редукторлы мотор + L298N + LM393 (20 саңылаулы диск)
+    "dc": dict(motor="dc", ticks=20, vmax=0.26, base=60, slow=45, turn_max=60, turn_min=42, kp=70.0,
+               back_pct=50, back_time=2.0, rot_limit=10.0),
+    # 28BYJ-48 + ULN2003: бір айналым = 4096 жарты қадам, 100 % = 900 жарты қадам/с
+    "step": dict(motor="step", ticks=4096, vmax=0.045, base=85, slow=60, turn_max=90, turn_min=55, kp=110.0,
+                 back_pct=80, back_time=5.0, rot_limit=25.0),
+}
+
+
+def set_profile(name):
+    P.update(PROFILES.get(name, PROFILES["dc"]))
+
 
 STATES = {
     "idle": "Күтуде", "manual": "Қолмен басқару", "goto": "Нүктеге бара жатыр",
@@ -231,6 +245,9 @@ class Brain:
                 self.state = "idle"
         elif op == "radar":
             self.radar = bool(a.get("on", True))
+        elif op == "motor":
+            set_profile(a.get("m", "dc"))
+            self.prev = None                       # тик бірлігі өзгерді: жаңа телеметриядан бастаймыз
         elif op == "params":
             for k, v in a.get("p", {}).items():
                 if k in P:
@@ -504,7 +521,7 @@ class Brain:
             cmd=self.cmd_packet(), st=self.state, stx=STATES.get(self.state, ""),
             x=self.X, y=self.Y, th=self.th_g, xo=self.Xo, yo=self.Yo, the=self.th_e, xi=self.Xi, yi=self.Yi,
             front=self.front_now(), servo=self.servo, why=self.why,
-            signs=[P["sign_l"], P["sign_r"], P["sign_g"], P["sign_a"]], wi=self.wi, wps=self.wps, blocked=self.blocked,
+            signs=[P["sign_l"], P["sign_r"], P["sign_g"], P["sign_a"]], motor=P["motor"], wi=self.wi, wps=self.wps, blocked=self.blocked,
             fl=self.flags, dl=self.dl, dr=self.dr, rate=round(self.rate, 1), radar=self.radar,
             dist=[self.dist[a] for a in SCAN_ANG], pts=self.new_pts, t=0.0 if self.t is None else self.t - self.t0,
             nlog=len(self.log),
@@ -525,8 +542,9 @@ class Brain:
 
 # =====================================================================
 class MockRobot:
-    """Виртуал робот: нақты ESP32 көпірінің телеметриясын қайталайды (28BYJ-48 қадамдық моторлар:
-    үдеу шегі, қадам саны = энкодер; гиро дрейфі, акселерометр шуы, серво + VL53L0X)."""
+    """Виртуал робот: нақты ESP32 көпірінің телеметриясын қайталайды. Мотор түрі P["motor"]:
+    "dc" — инерция, өлі аймақ, LM393 (20 саңылау); "step" — 28BYJ-48, үдеу шегі, қадам саны = энкодер.
+    Сонымен бірге гиро дрейфі, акселерометр шуы, серво + VL53L0X."""
 
     ROOM = dict(
         rects=[(-0.65, -1.65, 3.65, -1.6), (-0.65, 1.6, 3.65, 1.65), (-0.65, -1.6, -0.6, 1.6), (3.6, -1.6, 3.65, 1.6),
@@ -551,6 +569,10 @@ class MockRobot:
         self.trail = []
 
     def _pct2v(self, p):
+        if P["motor"] == "dc":
+            if abs(p) < 18:                        # DC моторлардың өлі аймағы
+                return 0.0
+            return math.copysign(0.05 + 0.21 * (abs(p) - 18) / 82, p)
         return P["vmax"] * max(-100, min(100, p)) / 100.0
 
     def _servo_to(self, a, extra=0.0):
@@ -571,9 +593,14 @@ class MockRobot:
         for _ in range(n):
             self.t += h
             tl, tr = self._pct2v(l), self._pct2v(r)
-            dv = 2500.0 / 4096 * 2 * math.pi * P["r"] * h          # ESP32-дегі үдеу шегі
-            self.wl += max(-dv, min(dv, tl - self.wl))
-            self.wr += max(-dv, min(dv, tr - self.wr))
+            if P["motor"] == "dc":                 # DC мотор инерциясы
+                a = 1 - math.exp(-h / 0.08)
+                self.wl += (tl - self.wl) * a
+                self.wr += (tr - self.wr) * a
+            else:                                  # қадамдық мотор: ESP32-дегі үдеу шегі
+                dv = 2500.0 / 4096 * 2 * math.pi * P["r"] * h
+                self.wl += max(-dv, min(dv, tl - self.wl))
+                self.wr += max(-dv, min(dv, tr - self.wr))
             v = (self.wl + self.wr) / 2
             w = (self.wr - self.wl) / P["b"]
             nx = self.x + v * math.cos(self.th) * h
@@ -583,8 +610,9 @@ class MockRobot:
             moved = c_new > 0 or c_new > self.world.robot_clearance(self.x, self.y, self.th)
             v_old = self.v
             k = P["ticks"] / (2 * math.pi * P["r"])
-            self.eL += self.wl * h * k                 # қадам саны: тіреліп тұрса да санала береді
-            self.eR += self.wr * h * k
+            if moved or P["motor"] == "step":          # қадамдық мотор тіреліп тұрса да қадам санай береді
+                self.eL += self.wl * h * k
+                self.eR += self.wr * h * k
             if moved:
                 slip = 1 + self.rng.normal(0, 0.01)    # дөңгелектің аздап таюы
                 self.x += (nx - self.x) * slip
@@ -592,8 +620,10 @@ class MockRobot:
                 self.th = nth
                 self.v = v
                 wt = w
-            else:                                  # тіреліп тұр: мотор қадамды өткізіп жібереді
+            else:                                  # тіреліп тұр
                 self.v, wt = 0.0, 0.0
+                if P["motor"] == "dc":
+                    self.wl = self.wr = 0.0
             self.g += (wt + self.gbias) * h + self.rng.normal(0, 0.0008)
             asum += (self.v - v_old) / h / 9.81 + self.abias + self.rng.normal(0, 0.03)
             # серво + VL53L0X (бір өлшем ~35 мс)
