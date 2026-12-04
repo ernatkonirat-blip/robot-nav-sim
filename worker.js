@@ -36,7 +36,11 @@ def _real(args_json):
     elif op == "mock":
         if _mock is None:
             _mock = MockRobot()
-        out = _brain.step([_mock.step(_brain.cmd_packet())])
+        pts = []
+        for _ in range(max(1, min(8, int(a.get("n", 1))))):   # виртуал уақытты тездету
+            out = _brain.step([_mock.step(_brain.cmd_packet())])
+            pts += out["pts"]
+        out["pts"] = pts
         out["truth"] = _mock.truth()
     elif op == "mock_new":
         _mock = MockRobot(int(a.get("seed", 7)))

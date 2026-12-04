@@ -13,7 +13,7 @@
 <body>
 <header class="top"><div class="wrap">
  <div><h1>Автономды робот навигациясы: симулятор</h1>
- <p>СӨЖ №3, 1-нұсқа · ESP32 + DC моторлар + MPU-9250 + LM393 + VL53L0X · Python браузерде (Pyodide)</p></div>
+ <p>СӨЖ №3, 1-нұсқа · ESP32 + 28BYJ-48 қадамдық моторлар + MPU-9250 + VL53L0X · Python браузерде (Pyodide)</p></div>
  <nav aria-label="Бөлімдер"><a href="#sim">Симуляциялар</a><a href="#real">Нақты робот</a><a href="#experiment">Эксперимент</a><a href="#theory">Теория</a><a href="#robot">Робот моделі</a></nav>
 </div></header>
 
@@ -140,6 +140,7 @@
    <div class="btns">
     <button class="pri" id="rBle"><svg viewBox="0 0 24 24"><path d="M7 7l10 10-5 5V2l5 5L7 17"/></svg>Bluetooth арқылы қосылу</button>
     <button id="rMock"><svg viewBox="0 0 24 24"><rect x="5" y="7" width="14" height="11" rx="3"/><path d="M12 7V4M9 12h.01M15 12h.01M9 16h6"/></svg>Виртуал робот</button>
+    <label class="field" style="flex-direction:row;align-items:center;gap:6px"><span>Виртуал уақыт</span><select id="rMockSpeed" aria-label="Виртуал робот уақытын тездету"><option value="1">1×</option><option value="2">2×</option><option value="4" selected>4×</option><option value="8">8×</option></select></label>
     <button id="rDisc" hidden><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>Ажырату</button>
    </div>
    <p class="note" id="rnote"></p>
@@ -192,7 +193,7 @@
  </div>
 
  <div class="realinfo">
-  <figure class="photo"><img src="img/robot_top.jpg" alt="Ернаттың роботы үстінен: ESP32, L298N, MPU-9250, екі DC мотор" loading="lazy" width="900" height="1200"><figcaption>Прототип: ESP32, L298N, MPU-9250, екі DC редукторлы мотор, алдыңғы бағыттаушы дөңгелек</figcaption></figure>
+  <figure class="photo"><img src="img/robot_top.jpg" alt="Ернаттың роботы үстінен: ESP32, L298N, MPU-9250, екі DC мотор" loading="lazy" width="900" height="1200"><figcaption>Алғашқы прототип (DC моторлармен): ESP32, L298N, MPU-9250, алдыңғы бағыттаушы дөңгелек</figcaption></figure>
   <figure class="photo"><img src="img/robot_parts.jpg" alt="Роботтың бөлшектері: шасси, L298N, ESP32, MPU-9250" loading="lazy" width="900" height="1200"><figcaption>Құрастыру алдындағы бөлшектер</figcaption></figure>
   <div class="card stack-v">
    <h3>Қалай қосылады</h3>
@@ -206,9 +207,9 @@
    <svg class="arch" viewBox="0 0 520 150" role="img" aria-label="Жүйе құрылымы: ESP32 мен сайттағы Python Bluetooth арқылы байланысады">
     <rect x="6" y="18" width="170" height="114" rx="10" fill="var(--zone)" stroke="var(--line)"/>
     <text x="91" y="42" text-anchor="middle" font-weight="700" fill="var(--ink)" font-size="14">ESP32 (көпір)</text>
-    <text x="91" y="64" text-anchor="middle" fill="var(--mut)" font-size="12">LM393 × 2 · MPU-9250</text>
+    <text x="91" y="64" text-anchor="middle" fill="var(--mut)" font-size="12">қадам саны · MPU-9250</text>
     <text x="91" y="82" text-anchor="middle" fill="var(--mut)" font-size="12">VL53L0X + SG90 серво</text>
-    <text x="91" y="100" text-anchor="middle" fill="var(--mut)" font-size="12">L298N → 2 DC мотор</text>
+    <text x="91" y="100" text-anchor="middle" fill="var(--mut)" font-size="12">ULN2003 → 2 қадамдық мотор</text>
     <text x="91" y="118" text-anchor="middle" fill="var(--mut)" font-size="12">200 Гц оқу, 20 Гц жіберу</text>
     <rect x="344" y="18" width="170" height="114" rx="10" fill="var(--zone)" stroke="var(--cob)"/>
     <text x="429" y="42" text-anchor="middle" font-weight="700" fill="var(--ink)" font-size="14">Сайт: Python</text>
@@ -319,10 +320,10 @@
   <svg class="rsvg" id="rsvg" viewBox="-135 -112 430 224" role="img" aria-label="Роботтың үстінен көрінісі"></svg>
   <div class="scroll"><table class="stack"><thead><tr><th>Компонент</th><th style="text-align:left">Қызметі</th><th>ESP32 пині</th></tr></thead><tbody>
    <tr><td data-l="Компонент">ESP32 DevKit</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Датчик пен мотор көпірі, Bluetooth LE (NavRobot)</td><td data-l="ESP32 пині">—</td></tr>
-   <tr><td data-l="Компонент">L298N</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Екі моторды басқару</td><td data-l="ESP32 пині">25, 26, 27, 14, 13, 33</td></tr>
-   <tr><td data-l="Компонент">2 × DC редукторлы мотор</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Дифференциалды жетек, дөңгелек r = 33 мм</td><td data-l="ESP32 пині">L298N OUT1–OUT4</td></tr>
+   <tr><td data-l="Компонент">5 В төмендеткіш модуль</td><td data-l="Қызметі" style="text-align:left;white-space:normal">2×18650 → 5 В (≥ 2 А): ULN2003, серво, ESP32 VIN</td><td data-l="ESP32 пині">VIN, GND</td></tr>
+   
    <tr><td data-l="Компонент">MPU-9250</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Гироскоп, акселерометр (INS)</td><td data-l="ESP32 пині">SDA 21, SCL 22 (0x68)</td></tr>
-   <tr><td data-l="Компонент">2 × LM393 жылдамдық датчигі</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Оптикалық энкодер, 20 саңылаулы диск; бағыт мотор командасынан алынады</td><td data-l="ESP32 пині">D0: сол 34, оң 35 · VCC 3V3</td></tr>
+   <tr><td data-l="Компонент">2 × 28BYJ-48 + ULN2003</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Қадамдық моторлар: 4096 жарты қадам/айн., қадам саны энкодер орнына</td><td data-l="ESP32 пині">сол 25, 26, 27, 14 · оң 13, 32, 16, 17</td></tr>
    <tr><td data-l="Компонент">VL53L0X</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Кедергіге дейінгі қашықтық (ToF, 2 м)</td><td data-l="ESP32 пині">SDA 21, SCL 22 (0x29)</td></tr>
    <tr><td data-l="Компонент">SG90 серво</td><td data-l="Қызметі" style="text-align:left;white-space:normal">VL53L0X-ті 30°–150° бұрып сканерлейді</td><td data-l="ESP32 пині">сигнал 23, қуат 5V</td></tr>
    <tr><td data-l="Компонент">2 × 18650</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Қоректену 7.4 В</td><td data-l="ESP32 пині">L298N 12V → 5V → VIN</td></tr>

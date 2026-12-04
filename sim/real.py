@@ -14,6 +14,7 @@ import math
 import numpy as np
 
 from .mapping import GridMap
+from .planner import astar
 from .world import World
 
 SCAN_ANG = list(range(30, 151, 10))  # серво бұрыштары (90 = алға, >90 = солға)
@@ -22,8 +23,9 @@ FOV = math.radians(25)
 
 P = dict(
     r=0.033, b=0.13, s_off=0.05,     # дөңгелек радиусы, дөңгелектер арасы, сенсордың алға ығысуы (м)
-    ticks=20,                        # LM393 дискісі: бір айналымға 20 саңылау
-    base=60, slow=45, turn_max=60, turn_min=42, kp=70.0,
+    ticks=4096,                      # 28BYJ-48: дөңгелектің бір айналымы = 4096 жарты қадам
+    vmax=0.045,                      # 100 % жылдамдық (900 жарты қадам/с), м/с
+    base=85, slow=60, turn_max=90, turn_min=55, kp=110.0, back_pct=80, back_time=5.0, rot_limit=25.0,
     wp_tol=0.06,                     # нүктеге жетті, м
     avoid=0.30,                      # осыдан жақын кедергі -> сканерлеу, м
     stop=0.15,                       # айналып өту кезінде осыдан жақын -> тоқта, м
@@ -237,14 +239,35 @@ class Brain:
 
     # ---------------- басқару (20 Гц) ----------------
     def reset_prog(self):
-        self.prog = (self.X, self.Y, self.t or 0.0)
+        self.prog = (self.X, self.Y, self.t or 0.0, self.front_now())
 
     def stuck(self):
-        if (self.t or 0.0) - self.prog[2] < 1.2:
+        """Тіреліп қалуды анықтау. Қадамдық мотор кедергіге тірелсе де қадам санай береді, сондықтан
+        VL53L0X-ке қараймыз: қадам бойынша 6 см-ден көп жүрдік, ал алдыңғы қашықтық өзгермеді -> тұрмыз."""
+        if (self.t or 0.0) - self.prog[2] < 2.0:
             return False
         moved = math.hypot(self.X - self.prog[0], self.Y - self.prog[1])
+        f0, f1 = self.prog[3], self.front_now()
         self.reset_prog()
-        return moved < 0.01
+        if moved < 0.01:
+            return True
+        return f0 is not None and f1 is not None and f0 < 1.4 and f1 < 1.4 and moved > 0.06 and abs(f0 - f1) < 0.3 * moved
+
+    def corridor_blocked(self, heading, length=0.30, half=0.11):
+        """Картада алдағы дәлізде (робот енімен) бұрын көрілген кедергі бар ма.
+        Серводағы VL53L0X тек алға қарайды, ал бүйірдегі кедергіні карта есте сақтайды."""
+        g = self.grid
+        c, s = math.cos(heading), math.sin(heading)
+        f = 0.08
+        while f <= 0.08 + length:
+            for o in (-half, -half / 2, 0.0, half / 2, half):
+                x = self.X + f * c - o * s
+                y = self.Y + f * s + o * c
+                ix, iy = int((x - g.org) / g.res), int((y - g.org) / g.res)
+                if 0 <= ix < g.nx and 0 <= iy < g.ny and g.L[iy, ix] > 1.2:
+                    return True
+            f += 0.04
+        return False
 
     def rotate(self, e):
         w = int(max(P["turn_min"], min(P["turn_max"], abs(e) * 80)))
@@ -260,15 +283,15 @@ class Brain:
         self.state = "back"
 
     def rot_guard(self, rotating):
-        """Орнында бұрылу 7 с-тан ұзаққа созылса — гироскоп белгісі кері немесе дөңгелек тайып жатыр."""
+        """Орнында бұрылу тым ұзаққа созылса — гироскоп белгісі кері немесе дөңгелек тайып жатыр."""
         now = self.t or 0.0
         if not rotating:
             self.rot_t = None
             return False
         if self.rot_t is None:
             self.rot_t = now
-        if now - self.rot_t > 7.0:
-            self.fail("7 с бұрылып, қажетті бағытқа жете алмады. Гироскоп белгісін тексеріңіз (Баптау).")
+        if now - self.rot_t > P["rot_limit"]:
+            self.fail("Ұзақ бұрылып, қажетті бағытқа жете алмады. Гироскоп белгісін тексеріңіз (Баптау).")
             return True
         return False
 
@@ -290,8 +313,53 @@ class Brain:
             return None
         return self.front
 
+    def plan_astar(self):
+        """Жадтағы торлы карта бойынша A* (0.1 м ұяшық, робот енімен кеңейтілген кедергілер).
+        Жолдың алғашқы ~0.35 м нүктесін қайтарады немесе None."""
+        if self.wi >= len(self.wps):
+            return None
+        g = self.grid
+        L = g.L
+        ny, nx = L.shape[0] // 2, L.shape[1] // 2
+        Lc = L[:ny * 2, :nx * 2].reshape(ny, 2, nx, 2)
+        occ0 = (Lc > 1.2).any(axis=(1, 3))
+        unk = (np.abs(Lc) < 0.3).all(axis=(1, 3)).astype(float)
+        occ = occ0.copy()
+        for dy in range(-2, 3):                    # робот радиусы ~0.13 м + қор -> 2 ұяшық кеңейту
+            for dx in range(-2, 3):
+                if dy * dy + dx * dx <= 5:
+                    occ |= np.roll(np.roll(occ0, dy, 0), dx, 1)
+        res, org = g.res * 2, g.org
+        cell = lambda x, y: (min(ny - 1, max(0, int((y - org) / res))), min(nx - 1, max(0, int((x - org) / res))))
+        sy, sx = cell(self.X, self.Y)
+        gy, gx = cell(*self.wps[self.wi])
+        occ[max(0, sy - 1):sy + 2, max(0, sx - 1):sx + 2] = False   # робот тұрған жер бос
+        occ[max(0, gy - 1):gy + 2, max(0, gx - 1):gx + 2] &= occ0[max(0, gy - 1):gy + 2, max(0, gx - 1):gx + 2]
+        if occ[gy, gx]:
+            return None
+        path = astar(occ, unk, (sy, sx), (gy, gx))
+        if not path or len(path) < 2:
+            return None
+        pts = [(org + (j + 0.5) * res, org + (i + 0.5) * res) for i, j in path]
+        acc, prev = 0.0, (self.X, self.Y)
+        for q in pts[1:]:
+            acc += math.hypot(q[0] - prev[0], q[1] - prev[1])
+            prev = q
+            if acc >= 0.35:
+                break
+        return prev
+
     def choose(self):
         th = self.th_g
+        tgt = self.plan_astar()
+        if tgt is not None:
+            d = math.hypot(tgt[0] - self.X, tgt[1] - self.Y)
+            if d > 0.05:
+                self.turn_target = math.atan2(tgt[1] - self.Y, tgt[0] - self.X)
+                self.adv_len = min(0.4, d)
+                self.rescan = False
+                self.state = "turn"
+                return
         goal = math.atan2(self.wps[self.wi][1] - self.Y, self.wps[self.wi][0] - self.X) if self.wi < len(self.wps) else th
         best, best_s, left, right = None, -1e9, 0.0, 0.0
         n = len(SCAN_ANG)
@@ -310,10 +378,13 @@ class Brain:
                 continue
             if any(abs(wrap(th + rel - b)) < 0.45 for b in self.bad):
                 continue
+            if self.corridor_blocked(th + rel, length=P["adv"]):
+                continue
             dev = abs(wrap(goal - (th + rel)))
             s = min(d, 1.5) * 100 - 60 * dev
             if s > best_s:
                 best, best_s = rel, s
+        self.adv_len = P["adv"]
         if best is None:                           # бос жол жоқ: кеңірек жаққа 90°, сосын қайта скан
             self.turn_target = wrap(th + (math.pi / 2 if left >= right else -math.pi / 2))
             self.rescan = True
@@ -348,7 +419,8 @@ class Brain:
                         self.reset_prog()
                         if self.rot_guard(True):
                             cmd = [0, 0]
-                    elif f is not None and f < P["avoid"] and f < dist + 0.15:
+                    elif (f is not None and f < P["avoid"] and f < dist + 0.15) or \
+                            self.corridor_blocked(th, length=min(0.25, dist)):
                         self.begin_scan()
                     else:
                         self.rot_guard(False)
@@ -378,7 +450,7 @@ class Brain:
             f = self.front_now()
             if f is not None and f < P["stop"]:
                 self.begin_scan()
-            elif math.hypot(self.X - self.adv0[0], self.Y - self.adv0[1]) >= P["adv"]:
+            elif math.hypot(self.X - self.adv0[0], self.Y - self.adv0[1]) >= getattr(self, "adv_len", P["adv"]):
                 self.state = "goto"
                 self.reset_prog()
             else:
@@ -389,14 +461,14 @@ class Brain:
         elif st == "back":
             if math.hypot(self.X - self.adv0[0], self.Y - self.adv0[1]) >= P["back"]:
                 self.begin_scan()
-            elif (self.t or 0.0) - self.back_t > 2.0:
-                # 2 с артқа жүрсе де энкодер жылжуды көрмеді -> энкодерге сенуге болмайды
+            elif (self.t or 0.0) - self.back_t > P["back_time"]:
+                # артқа жүрсе де қадам/энкодер жылжуды көрмеді -> оларға сенуге болмайды
                 if math.hypot(self.X - self.adv0[0], self.Y - self.adv0[1]) < 0.02:
-                    self.fail("Моторлар айналды, бірақ энкодерлер жылжуды көрмеді. Энкодер белгілерін (Баптау) және LM393 дискісін тексеріңіз.")
+                    self.fail("Моторлар айналды, бірақ энкодерлер жылжуды көрмеді. Мотор белгілерін тексеріңіз (Баптау).")
                 else:
                     self.begin_scan()
             else:
-                cmd = [-50, -50]
+                cmd = [-P["back_pct"], -P["back_pct"]]
         else:                                      # қолмен немесе күту
             cmd = list(self.manual)
             if cmd[0] > 0 and cmd[1] > 0:
@@ -453,8 +525,8 @@ class Brain:
 
 # =====================================================================
 class MockRobot:
-    """Виртуал робот: нақты ESP32 көпірінің телеметриясын қайталайды (DC мотор инерциясы,
-    өлі аймақ, LM393 (20 саңылау), гиро дрейфі, акселерометр шуы, серво + VL53L0X)."""
+    """Виртуал робот: нақты ESP32 көпірінің телеметриясын қайталайды (28BYJ-48 қадамдық моторлар:
+    үдеу шегі, қадам саны = энкодер; гиро дрейфі, акселерометр шуы, серво + VL53L0X)."""
 
     ROOM = dict(
         rects=[(-0.65, -1.65, 3.65, -1.6), (-0.65, 1.6, 3.65, 1.65), (-0.65, -1.6, -0.6, 1.6), (3.6, -1.6, 3.65, 1.6),
@@ -479,9 +551,7 @@ class MockRobot:
         self.trail = []
 
     def _pct2v(self, p):
-        if abs(p) < 18:                            # DC моторлардың өлі аймағы
-            return 0.0
-        return math.copysign(0.05 + 0.21 * (abs(p) - 18) / 82, p)
+        return P["vmax"] * max(-100, min(100, p)) / 100.0
 
     def _servo_to(self, a, extra=0.0):
         self.servo = a
@@ -501,9 +571,9 @@ class MockRobot:
         for _ in range(n):
             self.t += h
             tl, tr = self._pct2v(l), self._pct2v(r)
-            a = 1 - math.exp(-h / 0.08)
-            self.wl += (tl - self.wl) * a
-            self.wr += (tr - self.wr) * a
+            dv = 2500.0 / 4096 * 2 * math.pi * P["r"] * h          # ESP32-дегі үдеу шегі
+            self.wl += max(-dv, min(dv, tl - self.wl))
+            self.wr += max(-dv, min(dv, tr - self.wr))
             v = (self.wl + self.wr) / 2
             w = (self.wr - self.wl) / P["b"]
             nx = self.x + v * math.cos(self.th) * h
@@ -512,16 +582,18 @@ class MockRobot:
             c_new = self.world.robot_clearance(nx, ny, nth)
             moved = c_new > 0 or c_new > self.world.robot_clearance(self.x, self.y, self.th)
             v_old = self.v
+            k = P["ticks"] / (2 * math.pi * P["r"])
+            self.eL += self.wl * h * k                 # қадам саны: тіреліп тұрса да санала береді
+            self.eR += self.wr * h * k
             if moved:
-                self.x, self.y, self.th = nx, ny, nth
+                slip = 1 + self.rng.normal(0, 0.01)    # дөңгелектің аздап таюы
+                self.x += (nx - self.x) * slip
+                self.y += (ny - self.y) * slip
+                self.th = nth
                 self.v = v
-                k = P["ticks"] / (2 * math.pi * P["r"])
-                self.eL += self.wl * h * k * (1 + self.rng.normal(0, 0.02))
-                self.eR += self.wr * h * k * (1 + self.rng.normal(0, 0.02))
                 wt = w
-            else:                                  # тіреліп тұр: дөңгелектер де тоқтайды
+            else:                                  # тіреліп тұр: мотор қадамды өткізіп жібереді
                 self.v, wt = 0.0, 0.0
-                self.wl = self.wr = 0.0
             self.g += (wt + self.gbias) * h + self.rng.normal(0, 0.0008)
             asum += (self.v - v_old) / h / 9.81 + self.abias + self.rng.normal(0, 0.03)
             # серво + VL53L0X (бір өлшем ~35 мс)

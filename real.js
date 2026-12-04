@@ -190,7 +190,7 @@ async function startMock() {
   mockTimer = setInterval(async () => {
     if (busy || src !== 'mock') return;
     busy = true;
-    try { apply(await py({ op: 'mock' })); } catch (e) { console.error(e); }
+    try { apply(await py({ op: 'mock', n: +$('rMockSpeed').value || 1 })); } catch (e) { console.error(e); }
     busy = false;
   }, 50);
 }

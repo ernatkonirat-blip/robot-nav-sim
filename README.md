@@ -3,7 +3,7 @@
 СӨЖ №3, 1-нұсқа: одометриялық және инерциялық навигация (Dead Reckoning, INS).
 Орындаған: Ернат Маратұлы, РиРС 23-11. Пән: KV SNAR 4243 «Автономды роботтарды навигациялау жүйесі», АТУ.
 
-Робот: ESP32, L298N, 2 DC редукторлы мотор, MPU-9250, 2 LM393 жылдамдық датчигі (20 саңылаулы диск), VL53L0X + SG90 серво.
+Робот: ESP32, 2 × 28BYJ-48 қадамдық мотор + ULN2003, MPU-9250, VL53L0X + SG90 серво. (Симуляция бөлімдері бастапқы DC мотор + энкодер нұсқасын модельдейді; ESP32-нің DC нұсқасы `firmware/robot_ble_bridge_dc/`.)
 
 Барлық есептеу Python-да (`sim/` папкасы). Python браузердің ішінде Pyodide (CPython + numpy, WebAssembly) арқылы орындалады, сондықтан сайтқа сервер керек емес: GitHub Pages-те тегін ашылады.
 
@@ -32,7 +32,8 @@ python -m http.server 8000
 | `worker.js` | Pyodide: `sim/` Python кодын браузерде іске қосады |
 | `real.js` | Нақты робот: Web Bluetooth, карта, басқару |
 | `sim/real.py` | Нақты роботтың Python миы және виртуал робот |
-| `firmware/robot_ble_bridge/` | ESP32 BLE көпірі (Arduino) |
+| `firmware/robot_ble_bridge/` | ESP32 BLE көпірі, қадамдық моторлар (Arduino) |
+| `firmware/robot_ble_bridge_dc/` | Алдыңғы нұсқа: DC мотор + L298N + LM393 |
 | `sim/config.py` | Робот, сенсорлар, сценарийлер, орталар |
 | `sim/robot.py` | Кинематика, энкодер және IMU моделі |
 | `sim/localization.py` | Одометрия, INS (ZUPT), біріктірілген әдіс |
