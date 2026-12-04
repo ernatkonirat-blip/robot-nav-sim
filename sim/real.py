@@ -32,6 +32,7 @@ P = dict(
     clear=0.50,                      # бос бағыт, м
     adv=0.35, back=0.12, max_avoid=25,
     sign_l=1, sign_r=1, sign_g=1, sign_a=1,
+    inv_l=0, inv_r=0, swap=0,        # мотор сымдары: сол/оң кері жалғанған, сол мен оң орын ауысқан
 )
 
 # Мотор түріне қарай баптаулар
@@ -258,8 +259,16 @@ class Brain:
         dt = min(0.5, max(1e-3, m["t"] - self.t))
         self.t = m["t"]
         k = 2 * math.pi * P["r"] / P["ticks"]
-        dL = P["sign_l"] * (m["eL"] - self.prev["eL"]) * k
-        dR = P["sign_r"] * (m["eR"] - self.prev["eR"]) * k
+        eL, eR = m["eL"] - self.prev["eL"], m["eR"] - self.prev["eR"]
+        if not self.virtual:                       # нақты роботтың сым ерекшеліктері (cmd_packet-пен бірдей)
+            if P["swap"]:
+                eL, eR = eR, eL
+            if P["inv_l"]:
+                eL = -eL
+            if P["inv_r"]:
+                eR = -eR
+        dL = P["sign_l"] * eL * k
+        dR = P["sign_r"] * eR * k
         dg = P["sign_g"] * (m["g"] - self.prev["g"])
         self.prev = m
         if abs(dL) > 0.3 or abs(dR) > 0.3 or abs(dg) > 1.5:   # байланыс үзілісі / ESP32 қайта жүктелуі
@@ -668,8 +677,18 @@ class Brain:
             fwd = self.manual[0] > 0 and self.manual[1] > 0
             self.scan_mode = 1 if (self.radar and not fwd) else 0
 
-    def cmd_packet(self):
-        return [self.cmd[0], self.cmd[1], self.scan_mode, self.scan_req or 0]
+    def cmd_packet(self, hw=True):
+        """ESP32-ге жіберілетін пакет. hw=True: нақты роботтың сым ерекшеліктерін ескереді
+        (мотор кері жалғанса — команданың белгісі, сол мен оң ауысса — орны ауысады)."""
+        l, r = self.cmd
+        if hw and not self.virtual:
+            if P["inv_l"]:
+                l = -l
+            if P["inv_r"]:
+                r = -r
+            if P["swap"]:
+                l, r = r, l
+        return [l, r, self.scan_mode, self.scan_req or 0]
 
     # ---------------- бір қадам ----------------
     def step(self, tels):

@@ -47,15 +47,20 @@ const readyIv = setInterval(() => {
 
 /* ---------- датчик белгілері (браузерде сақталады) ---------- */
 const SG = { sgL: 'sign_l', sgR: 'sign_r', sgG: 'sign_g', sgA: 'sign_a' };
+const MV = { mvL: 'inv_l', mvR: 'inv_r', mvS: 'swap' };
 try { const v = JSON.parse(localStorage.getItem('navSigns') || '{}'); for (const id in SG) $(id).checked = !!v[id]; } catch (e) {}
+try { const v = JSON.parse(localStorage.getItem('navSigns') || '{}'); for (const id in MV) $(id).checked = !!v[id]; } catch (e) {}
 function sendSigns(log) {
   const p = {}, keep = {};
   for (const id in SG) { p[SG[id]] = $(id).checked ? -1 : 1; keep[id] = $(id).checked; }
+  for (const id in MV) { p[MV[id]] = $(id).checked ? 1 : 0; keep[id] = $(id).checked; }
   try { localStorage.setItem('navSigns', JSON.stringify(keep)); } catch (e) {}
   py({ op: 'params', p }).then(apply);
   if (log) rlog('Белгілер: сол энк. ' + p.sign_l + ', оң энк. ' + p.sign_r + ', гиро ' + p.sign_g + ', акселерометр ' + p.sign_a);
+  if (log) rlog('Моторлар: сол ' + (p.inv_l ? 'кері' : 'қалыпты') + ', оң ' + (p.inv_r ? 'кері' : 'қалыпты') + (p.swap ? ', орны ауысқан' : ''));
 }
 for (const id in SG) $(id).onchange = () => sendSigns(true);
+for (const id in MV) $(id).onchange = () => sendSigns(true);
 try { $('rMotor').value = localStorage.getItem('navMotor') || 'dc'; } catch (e) {}
 function sendMotor(log) {
   const m = $('rMotor').value;

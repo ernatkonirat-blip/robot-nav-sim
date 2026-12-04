@@ -40,7 +40,7 @@ def _real(args_json):
         _brain.virtual = True
         pts, errs, runs = [], [], None
         for _ in range(max(1, min(8, int(a.get("n", 1))))):   # виртуал уақытты тездету
-            out = _brain.step([_mock.step(_brain.cmd_packet())])
+            out = _brain.step([_mock.step(_brain.cmd_packet(False))])
             tr = _mock.truth()
             _brain.set_truth(tr["x"], tr["y"], tr["th"])
             pts += out["pts"]

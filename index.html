@@ -221,6 +221,12 @@
     <summary>Баптау: мотор түрі, датчик белгілері</summary>
     <label class="field"><span>Мотор түрі (ESP32-дегі скетчке сай болсын)</span>
      <select id="rMotor"><option value="dc">DC мотор + L298N + LM393</option><option value="step">28BYJ-48 қадамдық мотор + ULN2003</option></select></label>
+    <p class="note"><b>Моторлар:</b> «алға» басқанда робот артқа жүрсе, екі моторды да кері қылыңыз. Бір дөңгелек ғана кері айналса, сол моторды кері қылыңыз. «Солға» басқанда оңға бұрылса, орнын ауыстырыңыз.</p>
+    <div class="chips">
+     <label><input type="checkbox" id="mvL">Сол мотор кері</label>
+     <label><input type="checkbox" id="mvR">Оң мотор кері</label>
+     <label><input type="checkbox" id="mvS">Сол мен оңды ауыстыру</label>
+    </div>
     <p class="note">Тексеру: роботты қолмен <b>алға</b> жүргізіңіз. «Дөңгелек жолы Л / О» екеуі де <b>өсуі</b> керек. Біреуі азайса, сол энкодерді кері қылыңыз. Сосын <b>солға</b> бұрыңыз: «Бағыт: гиро / энкодер» екеуі де <b>оң</b> сан болуы керек.</p>
     <div class="chips">
      <label><input type="checkbox" id="sgL">Сол энкодер кері</label>
