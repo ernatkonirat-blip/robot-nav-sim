@@ -134,6 +134,30 @@
     <label><input type="checkbox" data-r="pts" checked><span class="sw" style="background:var(--warn)"></span>VL53L0X нүктелері</label>
    </div>
    <p class="note">Картаны басып маршрут нүктелерін қойыңыз. Робот (0, 0) нүктесінен оңға (+X) қарап бастайды. Тінтуір дөңгелегі картаны үлкейтеді, тартып жылжытуға болады.</p>
+   <div class="card stack-v rmet">
+    <h3>Навигация көрсеткіштері <small id="mScn"></small></h3>
+    <div class="mgen" id="mGen"></div>
+    <div class="tablewrap"><table class="mt" id="mTab">
+     <thead><tr><th>Көрсеткіш</th><th><span class="sw" style="background:var(--odo)"></span>Одометрия</th><th><span class="sw" style="background:var(--ins)"></span>INS</th><th><span class="sw" style="background:var(--hyb)"></span>Гибрид</th></tr></thead>
+     <tbody></tbody></table></div>
+    <div id="mErrWrap"><div class="field"><span>Локализация қатесі уақыт бойынша, м (виртуал роботта нақты орынмен салыстыру)</span></div>
+     <canvas id="mErr" height="160" aria-label="Локализация қатесі графигі"></canvas></div>
+    <div id="mTruth" class="truthbox">
+     <div class="field"><span>Нақты соңғы орын (сынақтан кейін рулеткамен өлшеңіз)</span></div>
+     <div class="btns">
+      <label>x, см <input type="number" id="tX" step="0.5" style="width:84px"></label>
+      <label>y, см <input type="number" id="tY" step="0.5" style="width:84px"></label>
+      <label>θ, ° <input type="number" id="tTh" step="1" style="width:72px"></label>
+      <button id="tApply"><svg viewBox="0 0 24 24"><path d="M4 19h16M7 15l3-8 4 6 3-4"/></svg>Қатені есептеу</button>
+     </div>
+    </div>
+    <h3>Сынақтар кестесі</h3>
+    <div class="tablewrap"><table class="mt" id="runTab"><thead><tr><th>№</th><th>Сценарий</th><th>Көзі</th><th>Уақыт, с</th><th>Нәтиже</th><th>Мақсат қатесі, см</th><th>Соңғы қате, см<br>одо / INS / гибрид</th><th>Дрейф, %<br>одо / INS / гибрид</th><th>RMSE, см<br>одо / INS / гибрид</th></tr></thead><tbody></tbody></table></div>
+    <div class="btns">
+     <button id="runCsv"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Сынақтар CSV</button>
+     <button id="runClr"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3"/></svg>Кестені тазалау</button>
+    </div>
+   </div>
   </div>
   <aside class="panel stack-v" aria-label="Нақты роботты басқару">
    <div class="conn"><span class="led" id="rled"></span><b id="rconn">Қосылмаған</b><span class="tm" id="rrate"></span></div>
@@ -150,6 +174,22 @@
     <input type="number" id="rSide" value="1.0" min="0.3" max="3" step="0.1" aria-label="Шаршы қабырғасы, м" style="width:84px">
     <button id="rClr"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3"/></svg>Нүктелерді өшіру</button>
    </div>
+   <label class="field"><span>Эксперимент сценарийі</span>
+    <select id="rScn"><option value="S1">S1: қалыпты қозғалыс</option><option value="S2">S2: сенсорлық қателер</option><option value="S3">S3: сигнал жоғалуы және тайғанау</option></select></label>
+   <p class="note" id="rScnDesc"></p>
+   <details class="rset" id="rParams">
+    <summary>Бастапқы параметрлер</summary>
+    <div class="pgrid">
+     <label>Дөңгелек радиусы r, мм<input type="number" id="pR" step="0.5" min="10" max="60"></label>
+     <label>Дөңгелектер арасы b, мм<input type="number" id="pB" step="1" min="60" max="300"></label>
+     <label>Бір айналымдағы импульс<input type="number" id="pT" step="1" min="1" max="10000"></label>
+     <label>Жүру жылдамдығы, %<input type="number" id="pV" step="5" min="20" max="100"></label>
+     <label>Кедергі табу қашықтығы, см<input type="number" id="pA" step="1" min="10" max="100"></label>
+     <label>Бос бағыт қашықтығы, см<input type="number" id="pC" step="1" min="20" max="150"></label>
+     <label>Нүктеге жету дәлдігі, см<input type="number" id="pW" step="1" min="2" max="30"></label>
+    </div>
+    <div class="btns"><button id="pApply"><svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg>Қолдану</button></div>
+   </details>
    <div class="btns">
     <button class="pri" id="rGo"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg>Бастау</button>
     <button class="danger" id="rHalt"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Тоқтату</button>
@@ -175,6 +215,7 @@
     <div>Гибрид x, y<b id="kHy">—</b></div><div>Бағыт: гиро / энкодер<b id="kTh">—</b></div>
     <div>Одометрия x, y<b id="kOd">—</b></div><div>INS x, y<b id="kIn">—</b></div>
     <div>Дөңгелек жолы Л / О<b id="kWh">—</b></div><div>Датчиктер<b id="kSn">—</b></div>
+    <div>Энкодер импульсі Л / О<b id="kEnc">—</b></div><div>Гироскоп ωz / акселерометр ax<b id="kImu">—</b></div>
    </div>
    <details class="rset">
     <summary>Баптау: мотор түрі, датчик белгілері</summary>

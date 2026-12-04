@@ -32,18 +32,29 @@ def _real(args_json):
     a = json.loads(args_json)
     op = a.get("op")
     if op == "tick":
+        _brain.virtual = False
         out = _brain.step(a["tels"])
     elif op == "mock":
         if _mock is None:
             _mock = MockRobot()
-        pts = []
+        _brain.virtual = True
+        pts, errs, runs = [], [], None
         for _ in range(max(1, min(8, int(a.get("n", 1))))):   # виртуал уақытты тездету
             out = _brain.step([_mock.step(_brain.cmd_packet())])
+            tr = _mock.truth()
+            _brain.set_truth(tr["x"], tr["y"], tr["th"])
             pts += out["pts"]
+            errs += out["errs"]
+            runs = out.get("runs", runs)
         out["pts"] = pts
+        out["errs"] = errs + _brain.new_err
+        _brain.new_err = []
+        if runs is not None:
+            out["runs"] = runs
         out["truth"] = _mock.truth()
     elif op == "mock_new":
         _mock = MockRobot(int(a.get("seed", 7)))
+        _brain.virtual = True
         _brain.command({"op": "reset"})
         out = _brain.snapshot()
         out["world"] = _mock.world.describe()
@@ -53,6 +64,8 @@ def _real(args_json):
         out = _brain.snapshot()
     elif op == "csv":
         return json.dumps({"csv": _brain.csv()})
+    elif op == "runs_csv":
+        return json.dumps({"csv": _brain.runs_csv()})
     else:
         out = _brain.command(a)
     return json.dumps(out)

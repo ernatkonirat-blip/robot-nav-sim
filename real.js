@@ -76,7 +76,7 @@ function setConn(text, kind) {
   $('rBle').hidden = src === 'ble';
   $('rMock').hidden = src === 'mock';
 }
-function clearTrails() { trail = { hyb: [], odo: [], ins: [], tru: [] }; pts = []; gridImg = null; dirty = true; }
+function clearTrails() { trail = { hyb: [], odo: [], ins: [], tru: [] }; pts = []; gridImg = null; dirty = true; if (typeof errHist !== 'undefined') { errHist = []; errDirty = true; } }
 
 /* ---------- Bluetooth ---------- */
 async function connectBle() {
@@ -231,7 +231,11 @@ function apply(o) {
   if (o.pts) for (const p of o.pts) { pts.push(p); if (pts.length > 4000) pts.shift(); }
   if (o.grid) decodeGrid(o.grid);
   if (o.world) world = o.world;
+  if (o.errs && o.errs.length) { for (const e of o.errs) { if (errHist.length && e[0] < errHist[errHist.length - 1][0]) errHist = []; errHist.push(e); } errDirty = true; }
+  if (o.runs) { runs = o.runs; renderRuns(); }
+  if (o.params && !paramsShown) fillParams(o.params);
   panel();
+  metricsPanel();
   dirty = true;
 }
 function decodeGrid(g) {
@@ -249,6 +253,105 @@ function decodeGrid(g) {
 }
 function hexRgb(c) { const m = c.match(/\d+/g); return m ? m.slice(0, 3).map(Number) : [120, 120, 120]; }
 
+/* ---------- сценарий, параметрлер ---------- */
+const SCN_DESC = {
+  S1: 'Датчик деректері өзгертілмейді: роботтың өз қателері ғана.',
+  S2: 'Энкодер масштабы: сол +3 %, оң −2 %; гироскоп дрейфі 0.3 °/с + шу; акселерометр ығысуы 0.03 g + шу.',
+  S3: 'Бастаудан кейін 6–9 с: сол дөңгелек 30 % тайғанайды; 16–19 с: сол энкодер сигналы жоғалады.' };
+function showScn() { $('rScnDesc').textContent = SCN_DESC[$('rScn').value]; }
+$('rScn').onchange = () => { showScn(); py({ op: 'scn', s: $('rScn').value }).then(apply); rlog('Сценарий: ' + $('rScn').selectedOptions[0].textContent); };
+showScn();
+let paramsShown = false;
+const PMAP = { pR: ['r', 1000], pB: ['b', 1000], pT: ['ticks', 1], pV: ['base', 1], pA: ['avoid', 100], pC: ['clear', 100], pW: ['wp_tol', 100] };
+function fillParams(p) {
+  for (const id in PMAP) { const [k, f] = PMAP[id]; if (p[k] != null) $(id).value = +(p[k] * f).toFixed(1); }
+  paramsShown = true;
+}
+$('rParams').addEventListener('toggle', () => { if ($('rParams').open) paramsShown = false; });
+$('pApply').onclick = () => {
+  const p = {};
+  for (const id in PMAP) { const [k, f] = PMAP[id]; const v = parseFloat($(id).value); if (isFinite(v)) p[k] = v / f; }
+  py({ op: 'params', p }).then(o => { apply(o); fillParams(o.params); });
+  rlog('Параметрлер: r = ' + $('pR').value + ' мм, b = ' + $('pB').value + ' мм, импульс = ' + $('pT').value + ', жылдамдық ' + $('pV').value + ' %');
+};
+
+/* ---------- көрсеткіштер ---------- */
+let errHist = [], errDirty = false, runs = [];
+const f2 = (v, k = 100, d = 1) => v == null || v === '' ? '—' : (v * k).toFixed(d);
+function metricsPanel() {
+  const o = S; if (!o || !o.metrics) return;
+  const m = o.metrics, e = m.err;
+  $('mScn').textContent = '· ' + $('rScn').selectedOptions[0].textContent + (o.virtual ? ' · виртуал' : src === 'ble' ? ' · нақты робот' : '');
+  $('mGen').innerHTML = `<span>Қозғалыс уақыты <b>${m.T.toFixed(1)} с</b></span>` +
+    `<span>Кедергіге дейінгі мин. қашықтық <b>${m.min_front == null ? '—' : (m.min_front * 100).toFixed(0) + ' см'}</b></span>` +
+    `<span>Тіреліп қалу <b>${m.bumps}</b></span><span>Сканерлеу <b>${m.scans}</b></span>` +
+    `<span>A* жоспарлау <b>${m.plan_ms.toFixed(1)} мс</b></span><span>Python жүктемесі <b>${m.load.toFixed(1)} %</b></span>`;
+  const K = ['odo', 'ins', 'hyb'];
+  const rows = [['Маршрут ұзындығы, м', K.map(k => m.len[k].toFixed(2)), null]];
+  if (e) {
+    rows.push(['RMSE, см', K.map(k => e[k] ? f2(e[k].rmse) : '—'), 'min']);
+    rows.push(['MAE, см', K.map(k => e[k] ? f2(e[k].mae) : '—'), 'min']);
+    rows.push(['Қазіргі қате, см', K.map(k => e[k] ? f2(e[k].cur) : '—'), 'min']);
+    rows.push(['Бағдар қатесі, °', K.map(k => e[k] ? (e[k].head * 57.2958).toFixed(1) : '—'), 'min']);
+  }
+  const last = runs[runs.length - 1];
+  if (last && last.final) {
+    rows.push(['Соңғы сынақ: соңғы қате, см', K.map(k => f2(last.final[k].final)), 'min']);
+    rows.push(['Соңғы сынақ: дрейф, %', K.map(k => last.final[k].drift.toFixed(1)), 'min']);
+    rows.push(['Соңғы сынақ: бағдар қатесі, °', K.map(k => last.final[k].head.toFixed(1)), 'min']);
+  }
+  $('mTab').tBodies[0].innerHTML = rows.map(([n, v, best]) => {
+    let bi = -1;
+    if (best) { const nums = v.map(Number); const mn = Math.min(...nums.filter(isFinite)); bi = nums.indexOf(mn); }
+    return `<tr><td>${n}</td>${v.map((x, i) => `<td${i === bi ? ' class="best"' : ''}>${x}</td>`).join('')}</tr>`;
+  }).join('');
+  $('mErrWrap').hidden = !o.virtual && !errHist.length;
+  $('mTruth').hidden = !!o.virtual || !runs.length;
+  if (errDirty) drawErr();
+}
+function drawErr() {
+  errDirty = false;
+  const cv2 = $('mErr'); if (cv2.offsetParent === null) return;
+  const [c, W, H] = NAV.fit(cv2);
+  c.clearRect(0, 0, W, H);
+  if (errHist.length < 2) { c.fillStyle = NAV.col('--mut'); c.font = '13px Segoe UI,sans-serif'; c.fillText('Маршрутты бастаңыз: қате осында сызылады', 12, H / 2); return; }
+  const tmax = errHist[errHist.length - 1][0] || 1, emax = Math.max(0.05, ...errHist.map(r => Math.max(r[1], r[2], r[3]))) * 1.1;
+  const L = 40, B = 20, X = t => L + (W - L - 8) * t / tmax, Y = v => H - B - (H - B - 8) * v / emax;
+  c.strokeStyle = NAV.col('--line'); c.fillStyle = NAV.col('--mut'); c.font = '11px Segoe UI,sans-serif'; c.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) { const v = emax * i / 4; c.beginPath(); c.moveTo(L, Y(v)); c.lineTo(W - 8, Y(v)); c.stroke(); c.fillText(v.toFixed(2), 4, Y(v) + 4); }
+  c.fillText('t, с: 0 … ' + tmax.toFixed(0), L, H - 5);
+  [[1, '--odo'], [2, '--ins'], [3, '--hyb']].forEach(([i, col]) => {
+    c.strokeStyle = NAV.col(col); c.lineWidth = 2; c.beginPath();
+    errHist.forEach((r, j) => j ? c.lineTo(X(r[0]), Y(r[i])) : c.moveTo(X(r[0]), Y(r[i]))); c.stroke();
+  });
+}
+function renderRuns() {
+  const K = ['odo', 'ins', 'hyb'];
+  const tri = (r, key, k2, mul = 100, d = 0) => r[key] ? K.map(k => r[key][k] ? (r[key][k][k2] * mul).toFixed(d) : '—').join(' / ') : '—';
+  $('runTab').tBodies[0].innerHTML = runs.slice().reverse().map(r =>
+    `<tr><td>${r.n}</td><td>${r.scn}</td><td>${r.src}</td><td>${r.T.toFixed(0)}</td>` +
+    `<td class="${r.ok ? 'ok' : 'bad'}">${r.ok ? 'сәтті' : 'сәтсіз'}</td><td>${r.goal_err == null ? '—' : (r.goal_err * 100).toFixed(1)}</td>` +
+    `<td>${tri(r, 'final', 'final')}</td><td>${tri(r, 'final', 'drift', 1, 1)}</td><td>${tri(r, 'err', 'rmse', 100, 1)}</td></tr>`).join('') ||
+    '<tr><td colspan="9" style="text-align:left;color:var(--mut)">Әзірге сынақ жоқ. Маршрут біткенде нәтиже осында жазылады.</td></tr>';
+  const S1 = runs.filter(r => r.ok).length;
+  if (runs.length) rlog('Сынақтар: ' + runs.length + ', сәтті: ' + S1 + ' (' + Math.round(100 * S1 / runs.length) + ' %)');
+}
+renderRuns();
+$('tApply').onclick = () => {
+  const x = parseFloat($('tX').value), y = parseFloat($('tY').value), th = parseFloat($('tTh').value) || 0;
+  if (!isFinite(x) || !isFinite(y)) { rlog('Нақты x пен y мәнін см-мен енгізіңіз', 'w'); return; }
+  py({ op: 'truth_end', x: x / 100, y: y / 100, th }).then(apply);
+  rlog('Нақты соңғы орын: ' + x + ', ' + y + ' см, ' + th + '°');
+};
+$('runCsv').onclick = async () => {
+  const { csv } = await py({ op: 'runs_csv' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' }));
+  a.download = 'synaqtar.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+};
+$('runClr').onclick = () => py({ op: 'runs_clear' }).then(apply);
+new ResizeObserver(() => { errDirty = true; drawErr(); }).observe($('mErr'));
+
 /* ---------- панель ---------- */
 const cm = v => { const r = Math.round(v * 100); return String(r === 0 ? 0 : r); };
 const deg = a => { let d = a / D2R % 360; if (d > 180) d -= 360; if (d <= -180) d += 360; return Math.round(d) || 0; };
@@ -263,6 +366,10 @@ function panel() {
   $('kOd').textContent = cm(o.xo) + ', ' + cm(o.yo) + ' см';
   $('kIn').textContent = cm(o.xi) + ', ' + cm(o.yi) + ' см';
   $('kWh').textContent = cm(o.dl) + ' / ' + cm(o.dr) + ' см';
+  if (o.raw) {
+    $('kEnc').textContent = o.raw.eL + ' / ' + o.raw.eR;
+    $('kImu').textContent = o.raw.gz.toFixed(1) + ' °/с / ' + o.raw.ax.toFixed(2) + ' g';
+  }
   if (src) {
     const f = o.fl, miss = [];
     if (!(f & 1)) miss.push('MPU'); if (!(f & 2)) miss.push('VL53L0X'); if (!(f & 4)) miss.push('сол энкодер'); if (!(f & 8)) miss.push('оң энкодер');
@@ -386,7 +493,7 @@ $('rMock').onclick = startMock;
 $('rDisc').onclick = disconnect;
 $('rSq').onclick = () => py({ op: 'square', s: Math.min(3, Math.max(0.3, +$('rSide').value || 1)) }).then(apply);
 $('rClr').onclick = () => py({ op: 'wpclr' }).then(apply);
-$('rGo').onclick = () => py({ op: 'go' }).then(apply);
+$('rGo').onclick = () => { errHist = []; errDirty = true; py({ op: 'scn', s: $('rScn').value }).then(() => py({ op: 'go' })).then(apply); };
 $('rHalt').onclick = () => py({ op: 'halt' }).then(apply);
 $('rReset').onclick = async () => {
   if (src === 'mock') { await startMock(); return; }

@@ -10,6 +10,7 @@ MockRobot — робот қосылмағанда сайтты тексеруг�
 Ол нақты ESP32-мен бірдей телеметрия форматын береді.
 """
 import math
+import time
 
 import numpy as np
 
@@ -44,6 +45,17 @@ PROFILES = {
 }
 
 
+# Эксперимент сценарийлері (тапсырма 7.2: «Навигация түрлері» жолы). Нақты роботта да, виртуалда да
+# датчик деректеріне Python ішінде қосылады, сондықтан үш әдіс бірдей бастапқы деректермен салыстырылады.
+SCENARIOS = {
+    "S1": dict(title="S1: қалыпты қозғалыс", desc="Датчик деректері өзгертілмейді."),
+    "S2": dict(title="S2: сенсорлық қателер",
+               desc="Энкодер масштабы: сол +3 %, оң −2 %; гироскоп дрейфі 0.3 °/с + шу; акселерометр ығысуы 0.03 g + шу."),
+    "S3": dict(title="S3: сигнал жоғалуы және тайғанау",
+               desc="Бастаудан кейін 6–9 с: сол дөңгелек 30 % тайғанайды (энкодер артық санайды); 16–19 с: сол энкодер сигналы жоғалады."),
+}
+
+
 def set_profile(name):
     P.update(PROFILES.get(name, PROFILES["dc"]))
 
@@ -68,6 +80,11 @@ class Brain:
         self.wps = []
         self.radar = True
         self.scan_seq = 0            # ESP32-ге жіберілетін «бір рет сканерле» нөмірі
+        self.scn = "S1"
+        self.virtual = False
+        self.runs = []
+        self.runs_dirty = True
+        self.rng = np.random.default_rng(1)
         self.reset()
 
     # ---------------- күйді нөлдеу ----------------
@@ -101,6 +118,7 @@ class Brain:
         self.adv0 = (0.0, 0.0)
         self.prog = (0.0, 0.0, 0.0)
         self.why = ""
+        self.run_reset()
         self.bad = []                # тіреліп қалған бағыттар (осы нүкте үшін)
         self.back_t = 0.0
         self.rot_t = None
@@ -110,6 +128,116 @@ class Brain:
         self.rate_t = None
         self.rate = 0.0
         self.grid_dirty = True
+
+    # ---------------- көрсеткіштер (тапсырма 8-бөлім) ----------------
+    def run_reset(self):
+        self.run_t0 = None
+        self.run_len = {"odo": 0.0, "ins": 0.0, "hyb": 0.0}
+        self.min_front = None
+        self.bumps = 0
+        self.scans = 0
+        self.plan_ms = []
+        self.step_ms = []
+        self.err = {k: [0.0, 0.0, 0, 0.0, 0.0] for k in ("odo", "ins", "hyb")}   # Σe², Σ|e|, n, соңғы e, θ қатесі
+        self.err_hist = []
+        self.new_err = []
+        self.err_t = -9.0
+        self.truth = None
+
+    def run_time(self):
+        return 0.0 if self.run_t0 is None or self.t is None else self.t - self.run_t0
+
+    def set_truth(self, x, y, th):
+        """Виртуал роботтың нақты орны -> әр әдістің локализация қатесі (RMSE (9), MAE (10))."""
+        self.truth = (x, y, th)
+        if self.run_t0 is None or self.state not in AUTO:
+            return
+        est = {"odo": (self.Xo, self.Yo, self.th_e), "ins": (self.Xi, self.Yi, self.th_g), "hyb": (self.X, self.Y, self.th_g)}
+        cur = {}
+        for k, (ex, ey, eth) in est.items():
+            e = math.hypot(ex - x, ey - y)
+            a = self.err[k]
+            a[0] += e * e; a[1] += e; a[2] += 1; a[3] = e; a[4] = abs(wrap(eth - th))
+            cur[k] = round(e, 4)
+        tr = self.run_time()
+        if tr - self.err_t >= 0.5:
+            self.err_t = tr
+            row = (round(tr, 1), cur["odo"], cur["ins"], cur["hyb"])
+            self.err_hist.append(row)
+            self.new_err.append(row)
+
+    def metrics(self):
+        m = dict(T=round(self.run_time(), 1), len={k: round(v, 3) for k, v in self.run_len.items()},
+                 min_front=None if self.min_front is None else round(self.min_front, 3),
+                 bumps=self.bumps, scans=self.scans,
+                 plan_ms=round(float(np.mean(self.plan_ms)), 2) if self.plan_ms else 0.0,
+                 step_ms=round(float(np.mean(self.step_ms)), 3) if self.step_ms else 0.0)
+        m["load"] = round(m["step_ms"] / 50.0 * 100, 2)          # 20 Гц циклдің қанша пайызы
+        if any(a[2] for a in self.err.values()):
+            m["err"] = {k: dict(rmse=round(math.sqrt(a[0] / a[2]), 4), mae=round(a[1] / a[2], 4),
+                                cur=round(a[3], 4), head=round(a[4], 4)) for k, a in self.err.items() if a[2]}
+        return m
+
+    def finish_run(self, ok):
+        """Маршрут біткенде (немесе сәтсіз аяқталғанда) сынақты кестеге жазу."""
+        m = self.metrics()
+        goal = self.wps[-1] if self.wps else (0.0, 0.0)
+        rec = dict(n=len(self.runs) + 1, scn=self.scn, src="виртуал" if self.virtual else "нақты", motor=P["motor"],
+                   ok=ok, T=m["T"], len=m["len"], min_front=m["min_front"], bumps=m["bumps"], scans=m["scans"],
+                   plan_ms=m["plan_ms"], load=m["load"], goal=[round(goal[0], 3), round(goal[1], 3)],
+                   est={"odo": [round(self.Xo, 3), round(self.Yo, 3), round(math.degrees(self.th_e), 1)],
+                        "ins": [round(self.Xi, 3), round(self.Yi, 3), round(math.degrees(self.th_g), 1)],
+                        "hyb": [round(self.X, 3), round(self.Y, 3), round(math.degrees(self.th_g), 1)]})
+        if self.virtual and self.truth is not None:
+            rec["err"] = m.get("err")
+            self.apply_end_truth(rec, self.truth[0], self.truth[1], math.degrees(self.truth[2]))
+        self.runs.append(rec)
+        self.runs_dirty = True
+
+    @staticmethod
+    def apply_end_truth(rec, x, y, th_deg):
+        """Соңғы нақты орын (виртуалда — дәл, нақты роботта — рулеткамен өлшенген) бойынша:
+        соңғы қате, дрейф % = соңғы қате / жол ұзындығы, бағдар қатесі, мақсатқа жету қатесі (11)."""
+        rec["truth"] = [round(x, 3), round(y, 3), round(th_deg, 1)]
+        fin = {}
+        for k, (ex, ey, eth) in rec["est"].items():
+            e = math.hypot(ex - x, ey - y)
+            L = max(rec["len"][k], 1e-6)
+            fin[k] = dict(final=round(e, 3), drift=round(100 * e / L, 2),
+                          head=round(abs((eth - th_deg + 180) % 360 - 180), 1))
+        rec["final"] = fin
+        rec["goal_err"] = round(math.hypot(x - rec["goal"][0], y - rec["goal"][1]), 3)
+        rec["ok"] = bool(rec["ok"]) and rec["goal_err"] < 0.15
+
+    def runs_csv(self):
+        cols = ["n", "scn", "src", "motor", "ok", "T_s", "goal_err_m", "min_front_m", "bumps", "scans", "plan_ms", "load_pct"]
+        for k in ("odo", "ins", "hyb"):
+            cols += [f"len_{k}_m", f"final_{k}_m", f"drift_{k}_pct", f"head_{k}_deg", f"rmse_{k}_m", f"mae_{k}_m"]
+        rows = [",".join(cols)]
+        for r in self.runs:
+            v = [r["n"], r["scn"], r["src"], r["motor"], int(bool(r["ok"])), r["T"], r.get("goal_err", ""),
+                 "" if r["min_front"] is None else r["min_front"], r["bumps"], r["scans"], r["plan_ms"], r["load"]]
+            for k in ("odo", "ins", "hyb"):
+                f = (r.get("final") or {}).get(k, {})
+                e = (r.get("err") or {}).get(k, {})
+                v += [r["len"][k], f.get("final", ""), f.get("drift", ""), f.get("head", ""), e.get("rmse", ""), e.get("mae", "")]
+            rows.append(",".join(str(x) for x in v))
+        return "\n".join(rows) + "\n"
+
+    def inject(self, dL, dR, dg, a, dt):
+        """Таңдалған сценарий бойынша датчик деректеріне қате қосу."""
+        if self.scn == "S2":
+            dL *= 1.03
+            dR *= 0.98
+            dg += math.radians(0.3) * dt + self.rng.normal(0, 0.003) * math.sqrt(dt / 0.05)
+            a += 0.03 + self.rng.normal(0, 0.08)
+        elif self.scn == "S3" and self.run_t0 is not None and self.state in AUTO:
+            tr = self.run_time()
+            if 6.0 <= tr < 9.0:
+                dL *= 1.3                          # тайғанау: дөңгелек айналады, робот толық жылжымайды
+            elif 16.0 <= tr < 19.0:
+                dL = 0.0                           # сол энкодер сигналы жоғалды
+        return dL, dR, dg, a
 
     # ---------------- телеметрияны өңдеу ----------------
     def ingest(self, m):
@@ -136,6 +264,11 @@ class Brain:
         self.prev = m
         if abs(dL) > 0.3 or abs(dR) > 0.3 or abs(dg) > 1.5:   # байланыс үзілісі / ESP32 қайта жүктелуі
             dL = dR = dg = 0.0
+        self.raw = dict(eL=m["eL"], eR=m["eR"], gz=round(math.degrees(dg / dt), 2), ax=round(m["ax"], 3),
+                        tof=int(m.get("tof", 0)), ta=int(m.get("ta", 90)))
+        a = P["sign_a"] * m["ax"]
+        dL, dR, dg, a = self.inject(dL, dR, dg, a, dt)
+        xo0, yo0, xi0, yi0, xh0, yh0 = self.Xo, self.Yo, self.Xi, self.Yi, self.X, self.Y
         self.dl += dL
         self.dr += dR
         ds = (dL + dR) / 2
@@ -156,7 +289,6 @@ class Brain:
         self.Y += ds * math.sin(thg)
 
         # 2) INS: үдеуді екі рет интегралдау, бағыт гироскоптан, ZUPT
-        a = P["sign_a"] * m["ax"]
         l, r = self.cmd
         stopped = l == 0 and r == 0
         zupt = stopped or l == -r                  # тоқтап тұр немесе орнында бұрылып жатыр
@@ -171,6 +303,11 @@ class Brain:
             self.vi += (a - self.ax_bias) * 9.81 * dt
         self.Xi += self.vi * dt * math.cos(thg)
         self.Yi += self.vi * dt * math.sin(thg)
+
+        if self.run_t0 is not None and self.state in AUTO:       # маршрут ұзындығы (6) әр әдіс бойынша
+            self.run_len["odo"] += math.hypot(self.Xo - xo0, self.Yo - yo0)
+            self.run_len["ins"] += math.hypot(self.Xi - xi0, self.Yi - yi0)
+            self.run_len["hyb"] += math.hypot(self.X - xh0, self.Y - yh0)
 
         if self.n_tel % 2 == 0:
             self.log.append((round(self.t - self.t0, 2), self.Xo, self.Yo, self.Xi, self.Yi, self.X, self.Y,
@@ -195,6 +332,8 @@ class Brain:
         if ang == 90:
             self.front = 2.0 if d is None else d
             self.front_t = self.t or 0.0
+        if d is not None and self.run_t0 is not None and self.state in AUTO:
+            self.min_front = d if self.min_front is None else min(self.min_front, d)   # кедергіге дейінгі мин. қашықтық
         th = self.th_g
         rel = math.radians(ang - 90)
         sx = self.X + P["s_off"] * math.cos(th)
@@ -220,6 +359,8 @@ class Brain:
             self.state = "idle"
         elif op == "go" and self.wps:
             self.wi, self.avoid_n, self.why, self.rot_t, self.bad = 0, 0, "", None, []
+            self.run_reset()
+            self.run_t0 = self.t
             self.manual = [0, 0]
             self.scan_req = None
             self.reset_prog()
@@ -245,13 +386,26 @@ class Brain:
                 self.state = "idle"
         elif op == "radar":
             self.radar = bool(a.get("on", True))
+        elif op == "scn":
+            if a.get("s") in SCENARIOS and self.state not in AUTO:
+                self.scn = a["s"]
+        elif op == "truth_end" and self.runs:
+            r = self.runs[-1]
+            self.apply_end_truth(r, float(a["x"]), float(a["y"]), float(a.get("th", 0.0)))
+            self.runs_dirty = True
+        elif op == "runs_clear":
+            self.runs = []
+            self.runs_dirty = True
         elif op == "motor":
             set_profile(a.get("m", "dc"))
             self.prev = None                       # тик бірлігі өзгерді: жаңа телеметриядан бастаймыз
         elif op == "params":
             for k, v in a.get("p", {}).items():
-                if k in P:
-                    P[k] = type(P[k])(v)
+                if k in P and k != "motor":
+                    try:
+                        P[k] = type(P[k])(float(v)) if isinstance(P[k], (int, float)) else v
+                    except (TypeError, ValueError):
+                        pass
         return self.snapshot()
 
     # ---------------- басқару (20 Гц) ----------------
@@ -294,6 +448,7 @@ class Brain:
         self.state, self.why, self.cmd = "fail", why, [0, 0]
 
     def enter_back(self):
+        self.bumps += 1                          # соқтығысу / тіреліп қалу саны
         self.bad.append(self.th_g)               # бұл бағытта бүйірмен тіреліп қалды — енді таңдамаймыз
         self.adv0 = (self.X, self.Y)
         self.back_t = self.t or 0.0
@@ -314,6 +469,7 @@ class Brain:
 
     def begin_scan(self):
         self.cmd = [0, 0]
+        self.scans += 1
         self.avoid_n += 1
         if self.avoid_n > P["max_avoid"]:
             self.fail("Бір нүкте үшін айналып өту әрекеттері бітті.")
@@ -335,6 +491,13 @@ class Brain:
         Жолдың алғашқы ~0.35 м нүктесін қайтарады немесе None."""
         if self.wi >= len(self.wps):
             return None
+        t_plan = time.perf_counter()
+        try:
+            return self._plan()
+        finally:
+            self.plan_ms.append((time.perf_counter() - t_plan) * 1000)
+
+    def _plan(self):
         g = self.grid
         L = g.L
         ny, nx = L.shape[0] // 2, L.shape[1] // 2
@@ -510,10 +673,18 @@ class Brain:
 
     # ---------------- бір қадам ----------------
     def step(self, tels):
+        t_step = time.perf_counter()
+        before = self.state
         for m in tels:
             self.ingest(m)
         if self.prev is not None:
             self.control()
+        if before in AUTO and self.state in ("done", "fail"):
+            self.finish_run(self.state == "done")
+        if self.run_t0 is not None and self.state in AUTO:
+            self.step_ms.append((time.perf_counter() - t_step) * 1000)
+            if len(self.step_ms) > 4000:
+                self.step_ms = self.step_ms[-4000:]
         return self.snapshot()
 
     def snapshot(self):
@@ -524,9 +695,15 @@ class Brain:
             signs=[P["sign_l"], P["sign_r"], P["sign_g"], P["sign_a"]], motor=P["motor"], wi=self.wi, wps=self.wps, blocked=self.blocked,
             fl=self.flags, dl=self.dl, dr=self.dr, rate=round(self.rate, 1), radar=self.radar,
             dist=[self.dist[a] for a in SCAN_ANG], pts=self.new_pts, t=0.0 if self.t is None else self.t - self.t0,
-            nlog=len(self.log),
+            nlog=len(self.log), scn=self.scn, virtual=self.virtual, metrics=self.metrics(), errs=self.new_err,
+            raw=getattr(self, "raw", None),
+            params={k: P[k] for k in ("r", "b", "ticks", "base", "avoid", "clear", "wp_tol")},
         )
         self.new_pts = []
+        self.new_err = []
+        if self.runs_dirty:
+            out["runs"] = self.runs
+            self.runs_dirty = False
         if self.grid_dirty and ((self.t or 0.0) - self.map_t > 0.8 or self.t is None):
             out["grid"] = dict(b64=self.grid.to_b64(), nx=self.grid.nx, ny=self.grid.ny, org=self.grid.org, res=self.grid.res)
             self.map_t = self.t or 0.0
