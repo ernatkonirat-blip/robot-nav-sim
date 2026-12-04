@@ -3,7 +3,8 @@
   СӨЖ №3, 1-нұсқа · Автор: Ернат Маратұлы
 
   Не істейді:
-    - 200 Гц: AS5600 энкодерлерін, MPU-9250 гироскоп/акселерометрін оқиды,
+    - LM393 жылдамдық датчиктерін үзіліс (interrupt) арқылы санайды,
+    - 200 Гц: MPU-9250 гироскоп/акселерометрін оқиды,
       гироскоп бұрышын интегралдайды (калибрлеуден кейін)
     - 20 Гц: Bluetooth (BLE) арқылы 20 байт телеметрия жібереді
     - сайттан келген команда: моторлар (−100..100 %), серво режимі
@@ -19,10 +20,10 @@
 
   Жалғау:
     L298N: ENA 25, IN1 26, IN2 27 (сол) · ENB 33, IN3 14, IN4 13 (оң)
-    I2C-0 (SDA 21, SCL 22): MPU-9250 0x68, сол AS5600 0x36, VL53L0X 0x29
-    I2C-1 (SDA 18, SCL 19): оң AS5600 0x36
+    I2C (SDA 21, SCL 22): MPU-9250 0x68, VL53L0X 0x29
+    LM393 жылдамдық датчигі: сол D0 -> GPIO 34, оң D0 -> GPIO 35, VCC -> 3V3
+    (дискіде 20 саңылау; бағытты датчик білмейді, сондықтан мотор командасының белгісінен алынады)
     Серво SG90: сигнал 23, қуат 5V
-    AS5600 DIR: сол -> GND, оң -> 3V3
 */
 #include <Wire.h>
 #include <ESP32Servo.h>
@@ -46,8 +47,9 @@ const int SERVO_SIGN = 1;                        // радарда сол/оң �
 #define CMD_UUID "7a1e0003-5c3b-4d6e-9f10-6e6176726f62"
 
 TwoWire &busL = Wire;
-TwoWire &busR = Wire1;
-const uint8_t AS5600 = 0x36, MPU = 0x68;
+const uint8_t MPU = 0x68;
+const int ENC_L = 34, ENC_R = 35;        // LM393 D0 (34/35 тек кіріс, тартқыш резистор модульдің өзінде)
+const uint32_t ENC_DEBOUNCE_US = 1500;   // бір саңылаудан қос импульс санамау үшін
 Servo servo;
 VL53L0X tof;
 BLECharacteristic *telChar = nullptr;
@@ -60,7 +62,11 @@ bool mpuOk = false, tofOk = false;
 float gzBias = 0, gyroAng = 0;           // рад
 float axSum = 0; int axN = 0;
 long ticksL = 0, ticksR = 0;
-int prevL = 0, prevR = 0; bool okL = false, okR = false; uint8_t magL = 0, magR = 0;
+volatile long ticksL_isr = 0, ticksR_isr = 0;
+volatile int dirL = 1, dirR = 1;          // соңғы мотор бағыты (+1 алға, -1 артқа)
+volatile uint32_t lastL_us = 0, lastR_us = 0;
+void IRAM_ATTR isrL() { uint32_t t = micros(); if (t - lastL_us > ENC_DEBOUNCE_US) { lastL_us = t; ticksL_isr += dirL; } }
+void IRAM_ATTR isrR() { uint32_t t = micros(); if (t - lastR_us > ENC_DEBOUNCE_US) { lastR_us = t; ticksR_isr += dirR; } }
 
 // сканер
 const int SCAN_MIN = 30, SCAN_MAX = 150, SCAN_STEP = 10;
@@ -96,20 +102,6 @@ bool rd(TwoWire &b, uint8_t addr, uint8_t reg, uint8_t *buf, int n) {
   if (b.requestFrom((int)addr, n) != n) return false;
   for (int i = 0; i < n; i++) buf[i] = b.read();
   return true;
-}
-int readAngle(TwoWire &b) {
-  uint8_t d[2];
-  if (!rd(b, AS5600, 0x0C, d, 2)) return -1;
-  return ((d[0] & 0x0F) << 8) | d[1];
-}
-void encStep(TwoWire &b, int &prev, long &ticks, bool &ok) {
-  int a = readAngle(b);
-  if (a < 0) { ok = false; return; }
-  if (!ok) { prev = a; ok = true; return; }
-  int d = a - prev;
-  if (d > 2048) d -= 4096;
-  if (d < -2048) d += 4096;
-  prev = a; ticks += d;
 }
 bool mpuRead(float &ax, float &gz) {
   uint8_t d[14];
@@ -189,11 +181,11 @@ class CmdCb : public BLECharacteristicCallbacks {
 
 void sendTelemetry() {
   uint8_t p[20];
+  noInterrupts(); ticksL = ticksL_isr; ticksR = ticksR_isr; interrupts();
   int32_t eL = ticksL, eR = ticksR, g = (int32_t)(gyroAng * 10000.0f);
   int16_t ax = axN ? (int16_t)(axSum / axN * 1000.0f) : 0;
   axSum = 0; axN = 0;
-  uint8_t fl = (mpuOk ? 1 : 0) | (tofOk ? 2 : 0) | ((okL && (magL & 0x20)) ? 4 : 0) |
-               ((okR && (magR & 0x20)) ? 8 : 0) | (scanMode == 2 ? 16 : 0) |
+  uint8_t fl = (mpuOk ? 1 : 0) | (tofOk ? 2 : 0) | 4 | 8 | (scanMode == 2 ? 16 : 0) |
                (millis() < 15000 ? 32 : 0);   // жаңа ғана қосылды (қайта жүктелуді анықтау үшін)
   memcpy(p + 0, &eL, 4); memcpy(p + 4, &eR, 4); memcpy(p + 8, &g, 4);
   memcpy(p + 12, &ax, 2); memcpy(p + 14, &tofMM, 2);
@@ -226,7 +218,6 @@ void setup() {
   drive(0, 0);
 
   busL.begin(21, 22, 400000);
-  busR.begin(18, 19, 400000);
   delay(100);
 
   uint8_t who = 0;
@@ -240,10 +231,9 @@ void setup() {
     for (int i = 0; i < 400; i++) { if (mpuRead(a, gz)) { s += gz; n++; } delay(5); }
     gzBias = n ? s / n : 0;
   }
-  encStep(busL, prevL, ticksL, okL);
-  encStep(busR, prevR, ticksR, okR);
-  rd(busL, AS5600, 0x0B, &magL, 1);
-  rd(busR, AS5600, 0x0B, &magR, 1);
+  pinMode(ENC_L, INPUT); pinMode(ENC_R, INPUT);
+  attachInterrupt(digitalPinToInterrupt(ENC_L), isrL, RISING);
+  attachInterrupt(digitalPinToInterrupt(ENC_R), isrR, RISING);
 
   servo.setPeriodHertz(50);
   servo.attach(SERVO_PIN, 500, 2400);
@@ -252,8 +242,8 @@ void setup() {
   tofOk = tof.init();
   if (tofOk) { tof.setMeasurementTimingBudget(33000); tof.startContinuous(); }
 
-  Serial.printf("MPU %s, VL53L0X %s, энкодер сол %s оң %s\n", mpuOk ? "OK" : "ЖОҚ", tofOk ? "OK" : "ЖОҚ",
-                okL ? "OK" : "ЖОҚ", okR ? "OK" : "ЖОҚ");
+  Serial.printf("MPU %s, VL53L0X %s. LM393: дөңгелекті қолмен бұрап, Serial-дағы тик санын тексеріңіз\n",
+                mpuOk ? "OK" : "ЖОҚ", tofOk ? "OK" : "ЖОҚ");
 
   BLEDevice::init("NavRobot");
   BLEServer *srv = BLEDevice::createServer();
@@ -275,8 +265,6 @@ void loop() {
   static unsigned long tS = micros(), tT = 0, tM = 0;
   if (micros() - tS >= 5000) {                         // 200 Гц
     float dt = (micros() - tS) / 1e6; tS = micros();
-    encStep(busL, prevL, ticksL, okL);
-    encStep(busR, prevR, ticksR, okR);
     float a, gz;
     if (mpuOk && mpuRead(a, gz)) {
       gz -= gzBias;
@@ -291,12 +279,15 @@ void loop() {
   static int lastL = 999, lastR = 999;
   bool fresh = bleConnected && (millis() - cmdT < 400);
   int l = fresh ? cmdL : 0, r = fresh ? cmdR : 0;
-  if (l != lastL || r != lastR) { drive(l, r); lastL = l; lastR = r; }
+  if (l != lastL || r != lastR) {
+    drive(l, r); lastL = l; lastR = r;
+    if (l) dirL = l > 0 ? 1 : -1;            // тоқтағанда соңғы бағыт сақталады (инерциямен айналу)
+    if (r) dirR = r > 0 ? 1 : -1;
+  }
 
-  if (millis() - tM > 500) {                           // магнит күйі
+  if (millis() - tM > 1000) {                          // Serial-ға энкодер тигі (тексеруге)
     tM = millis();
-    rd(busL, AS5600, 0x0B, &magL, 1);
-    rd(busR, AS5600, 0x0B, &magR, 1);
+    Serial.printf("[ENC] сол %ld, оң %ld\n", (long)ticksL_isr, (long)ticksR_isr);
   }
   if (bleConnected && millis() - tT >= 50) {           // 20 Гц телеметрия
     tT = millis();

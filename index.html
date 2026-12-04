@@ -13,7 +13,7 @@
 <body>
 <header class="top"><div class="wrap">
  <div><h1>Автономды робот навигациясы: симулятор</h1>
- <p>СӨЖ №3, 1-нұсқа · ESP32 + DC моторлар + MPU-9250 + AS5600 + VL53L0X · Python браузерде (Pyodide)</p></div>
+ <p>СӨЖ №3, 1-нұсқа · ESP32 + DC моторлар + MPU-9250 + LM393 + VL53L0X · Python браузерде (Pyodide)</p></div>
  <nav aria-label="Бөлімдер"><a href="#sim">Симуляциялар</a><a href="#real">Нақты робот</a><a href="#experiment">Эксперимент</a><a href="#theory">Теория</a><a href="#robot">Робот моделі</a></nav>
 </div></header>
 
@@ -206,7 +206,7 @@
    <svg class="arch" viewBox="0 0 520 150" role="img" aria-label="Жүйе құрылымы: ESP32 мен сайттағы Python Bluetooth арқылы байланысады">
     <rect x="6" y="18" width="170" height="114" rx="10" fill="var(--zone)" stroke="var(--line)"/>
     <text x="91" y="42" text-anchor="middle" font-weight="700" fill="var(--ink)" font-size="14">ESP32 (көпір)</text>
-    <text x="91" y="64" text-anchor="middle" fill="var(--mut)" font-size="12">AS5600 × 2 · MPU-9250</text>
+    <text x="91" y="64" text-anchor="middle" fill="var(--mut)" font-size="12">LM393 × 2 · MPU-9250</text>
     <text x="91" y="82" text-anchor="middle" fill="var(--mut)" font-size="12">VL53L0X + SG90 серво</text>
     <text x="91" y="100" text-anchor="middle" fill="var(--mut)" font-size="12">L298N → 2 DC мотор</text>
     <text x="91" y="118" text-anchor="middle" fill="var(--mut)" font-size="12">200 Гц оқу, 20 Гц жіберу</text>
@@ -322,7 +322,7 @@
    <tr><td data-l="Компонент">L298N</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Екі моторды басқару</td><td data-l="ESP32 пині">25, 26, 27, 14, 13, 33</td></tr>
    <tr><td data-l="Компонент">2 × DC редукторлы мотор</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Дифференциалды жетек, дөңгелек r = 33 мм</td><td data-l="ESP32 пині">L298N OUT1–OUT4</td></tr>
    <tr><td data-l="Компонент">MPU-9250</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Гироскоп, акселерометр (INS)</td><td data-l="ESP32 пині">SDA 21, SCL 22 (0x68)</td></tr>
-   <tr><td data-l="Компонент">2 × AS5600 (HW-993)</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Магниттік энкодер, 4096 бөлік/айн., бағытты өзі анықтайды</td><td data-l="ESP32 пині">сол: 21/22, оң: 18/19 (0x36)</td></tr>
+   <tr><td data-l="Компонент">2 × LM393 жылдамдық датчигі</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Оптикалық энкодер, 20 саңылаулы диск; бағыт мотор командасынан алынады</td><td data-l="ESP32 пині">D0: сол 34, оң 35 · VCC 3V3</td></tr>
    <tr><td data-l="Компонент">VL53L0X</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Кедергіге дейінгі қашықтық (ToF, 2 м)</td><td data-l="ESP32 пині">SDA 21, SCL 22 (0x29)</td></tr>
    <tr><td data-l="Компонент">SG90 серво</td><td data-l="Қызметі" style="text-align:left;white-space:normal">VL53L0X-ті 30°–150° бұрып сканерлейді</td><td data-l="ESP32 пині">сигнал 23, қуат 5V</td></tr>
    <tr><td data-l="Компонент">2 × 18650</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Қоректену 7.4 В</td><td data-l="ESP32 пині">L298N 12V → 5V → VIN</td></tr>

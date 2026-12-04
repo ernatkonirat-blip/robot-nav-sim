@@ -16,13 +16,13 @@ import numpy as np
 from .mapping import GridMap
 from .world import World
 
-TICKS = 4096                         # AS5600: бір айналымға 4096 бөлік
 SCAN_ANG = list(range(30, 151, 10))  # серво бұрыштары (90 = алға, >90 = солға)
 RMAX = 1.5                           # картаға түсіретін VL53L0X қашықтығы, м
 FOV = math.radians(25)
 
 P = dict(
     r=0.033, b=0.13, s_off=0.05,     # дөңгелек радиусы, дөңгелектер арасы, сенсордың алға ығысуы (м)
+    ticks=20,                        # LM393 дискісі: бір айналымға 20 саңылау
     base=60, slow=45, turn_max=60, turn_min=42, kp=70.0,
     wp_tol=0.06,                     # нүктеге жетті, м
     avoid=0.30,                      # осыдан жақын кедергі -> сканерлеу, м
@@ -85,6 +85,7 @@ class Brain:
         self.adv0 = (0.0, 0.0)
         self.prog = (0.0, 0.0, 0.0)
         self.why = ""
+        self.bad = []                # тіреліп қалған бағыттар (осы нүкте үшін)
         self.back_t = 0.0
         self.rot_t = None
         self.log = []
@@ -112,7 +113,7 @@ class Brain:
             return
         dt = min(0.5, max(1e-3, m["t"] - self.t))
         self.t = m["t"]
-        k = 2 * math.pi * P["r"] / TICKS
+        k = 2 * math.pi * P["r"] / P["ticks"]
         dL = P["sign_l"] * (m["eL"] - self.prev["eL"]) * k
         dR = P["sign_r"] * (m["eR"] - self.prev["eR"]) * k
         dg = P["sign_g"] * (m["g"] - self.prev["g"])
@@ -202,7 +203,7 @@ class Brain:
             self.wps = [(s, 0.0), (s, s), (0.0, s), (0.0, 0.0)]
             self.state = "idle"
         elif op == "go" and self.wps:
-            self.wi, self.avoid_n, self.why, self.rot_t = 0, 0, "", None
+            self.wi, self.avoid_n, self.why, self.rot_t, self.bad = 0, 0, "", None, []
             self.manual = [0, 0]
             self.scan_req = None
             self.reset_prog()
@@ -253,6 +254,7 @@ class Brain:
         self.state, self.why, self.cmd = "fail", why, [0, 0]
 
     def enter_back(self):
+        self.bad.append(self.th_g)               # бұл бағытта бүйірмен тіреліп қалды — енді таңдамаймыз
         self.adv0 = (self.X, self.Y)
         self.back_t = self.t or 0.0
         self.state = "back"
@@ -306,6 +308,8 @@ class Brain:
             dr = D[i + 1] if i < n - 1 else 2.0
             if miss[i] or d < P["clear"] or dl < P["clear"] * 0.7 or dr < P["clear"] * 0.7:
                 continue
+            if any(abs(wrap(th + rel - b)) < 0.45 for b in self.bad):
+                continue
             dev = abs(wrap(goal - (th + rel)))
             s = min(d, 1.5) * 100 - 60 * dev
             if s > best_s:
@@ -334,6 +338,7 @@ class Brain:
                 if dist < P["wp_tol"]:
                     self.wi += 1
                     self.avoid_n = 0
+                    self.bad = []
                     self.reset_prog()
                 else:
                     e = wrap(math.atan2(dy, dx) - th)
@@ -387,7 +392,7 @@ class Brain:
             elif (self.t or 0.0) - self.back_t > 2.0:
                 # 2 с артқа жүрсе де энкодер жылжуды көрмеді -> энкодерге сенуге болмайды
                 if math.hypot(self.X - self.adv0[0], self.Y - self.adv0[1]) < 0.02:
-                    self.fail("Моторлар айналды, бірақ энкодерлер жылжуды көрмеді. Энкодер белгілерін тексеріңіз (Баптау) немесе магнит күйін.")
+                    self.fail("Моторлар айналды, бірақ энкодерлер жылжуды көрмеді. Энкодер белгілерін (Баптау) және LM393 дискісін тексеріңіз.")
                 else:
                     self.begin_scan()
             else:
@@ -449,7 +454,7 @@ class Brain:
 # =====================================================================
 class MockRobot:
     """Виртуал робот: нақты ESP32 көпірінің телеметриясын қайталайды (DC мотор инерциясы,
-    өлі аймақ, AS5600, гиро дрейфі, акселерометр шуы, серво + VL53L0X)."""
+    өлі аймақ, LM393 (20 саңылау), гиро дрейфі, акселерометр шуы, серво + VL53L0X)."""
 
     ROOM = dict(
         rects=[(-0.65, -1.65, 3.65, -1.6), (-0.65, 1.6, 3.65, 1.65), (-0.65, -1.6, -0.6, 1.6), (3.6, -1.6, 3.65, 1.6),
@@ -510,9 +515,9 @@ class MockRobot:
             if moved:
                 self.x, self.y, self.th = nx, ny, nth
                 self.v = v
-                k = TICKS / (2 * math.pi * P["r"])
-                self.eL += self.wl * h * k * (1 + self.rng.normal(0, 0.01))
-                self.eR += self.wr * h * k * (1 + self.rng.normal(0, 0.01))
+                k = P["ticks"] / (2 * math.pi * P["r"])
+                self.eL += self.wl * h * k * (1 + self.rng.normal(0, 0.02))
+                self.eR += self.wr * h * k * (1 + self.rng.normal(0, 0.02))
                 wt = w
             else:                                  # тіреліп тұр: дөңгелектер де тоқтайды
                 self.v, wt = 0.0, 0.0
@@ -549,7 +554,7 @@ class MockRobot:
                     self._servo_to(SCAN_ANG[i + self.sdir])
         if not self.trail or math.hypot(self.trail[-1][0] - self.x, self.trail[-1][1] - self.y) > 0.01:
             self.trail.append((round(self.x, 3), round(self.y, 3)))
-        return dict(eL=int(self.eL), eR=int(self.eR), g=self.g, ax=asum / n, tof=tof, ta=ta,
+        return dict(eL=math.floor(self.eL), eR=math.floor(self.eR), g=self.g, ax=asum / n, tof=tof, ta=ta,
                     fl=F_MPU | F_TOF | F_MAGL | F_MAGR | (F_BUSY if self.mode == 2 else 0), sd=self.done, t=self.t)
 
     def truth(self):

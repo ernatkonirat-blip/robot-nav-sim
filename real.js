@@ -256,7 +256,7 @@ function panel() {
   $('kWh').textContent = cm(o.dl) + ' / ' + cm(o.dr) + ' см';
   if (src) {
     const f = o.fl, miss = [];
-    if (!(f & 1)) miss.push('MPU'); if (!(f & 2)) miss.push('VL53L0X'); if (!(f & 4)) miss.push('сол магнит'); if (!(f & 8)) miss.push('оң магнит');
+    if (!(f & 1)) miss.push('MPU'); if (!(f & 2)) miss.push('VL53L0X'); if (!(f & 4)) miss.push('сол энкодер'); if (!(f & 8)) miss.push('оң энкодер');
     $('kSn').textContent = miss.length ? miss.join(', ') + ' жоқ' : 'бәрі OK';
     $('kSn').className = miss.length ? 'bad' : 'ok';
   } else { $('kSn').textContent = '—'; $('kSn').className = ''; }
