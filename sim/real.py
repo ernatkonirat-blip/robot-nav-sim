@@ -30,7 +30,7 @@ P = dict(
     avoid=0.30,                      # осыдан жақын кедергі -> сканерлеу, м
     stop=0.15,                       # айналып өту кезінде осыдан жақын -> тоқта, м
     clear=0.50,                      # бос бағыт, м
-    adv=0.35, back=0.12, max_avoid=25,
+    adv=0.35, back=0.12, max_avoid=25, turn_tol=0.08,
     sign_l=1, sign_r=1, sign_g=1, sign_a=1,
     inv_l=0, inv_r=0, swap=0,        # мотор сымдары: сол/оң кері жалғанған, сол мен оң орын ауысқан
 )
@@ -39,14 +39,19 @@ P = dict(
 PROFILES = {
     # DC редукторлы мотор + L298N + LM393 (20 саңылаулы диск)
     "dc": dict(motor="dc", ticks=20, vmax=0.26, base=60, slow=45, turn_max=60, turn_min=42, kp=70.0,
-               back_pct=50, back_time=2.0, rot_limit=10.0, b=0.13, s_off=0.05),
+               back_pct=50, back_time=2.0, rot_limit=10.0, b=0.13, s_off=0.05,
+               avoid=0.30, stop=0.15, clear=0.50, adv=0.35, turn_tol=0.08),
     # 4WD: 4 DC мотор (әр жақта екеуі параллель), L298N, LM393. Сырғанай бұрылады: бұрылуға көп күш керек,
     # энкодер бойынша бағыт үшін тиімді ен b_eff ≈ 0.20 м (дөңгелек орталары 0.122 м). Сенсор центрден 0.10 м алда.
-    "4wd": dict(motor="4wd", ticks=20, vmax=0.26, base=65, slow=50, turn_max=85, turn_min=62, kp=80.0,
-                back_pct=60, back_time=2.0, rot_limit=12.0, b=0.20, s_off=0.10),
+    # Нақты 4WD жылдам, ал Bluetooth + VL53L0X кідірісі ~0.1–0.2 с: сондықтан баяу жүреді, кедергіні ертерек
+    # (40 см) байқайды, бұрылыс дәлдігі кеңірек (сырғанай бұрылғанда асып кетпеуі үшін).
+    "4wd": dict(motor="4wd", ticks=20, vmax=0.26, base=48, slow=40, turn_max=78, turn_min=60, kp=70.0,
+                back_pct=55, back_time=2.0, rot_limit=12.0, b=0.20, s_off=0.10,
+                avoid=0.40, stop=0.22, clear=0.55, adv=0.40, turn_tol=0.14),
     # 28BYJ-48 + ULN2003: бір айналым = 4096 жарты қадам, 100 % = 900 жарты қадам/с
     "step": dict(motor="step", ticks=4096, vmax=0.045, base=85, slow=60, turn_max=90, turn_min=55, kp=110.0,
-                 back_pct=80, back_time=5.0, rot_limit=25.0, b=0.13, s_off=0.05),
+                 back_pct=80, back_time=5.0, rot_limit=25.0, b=0.13, s_off=0.05,
+                 avoid=0.30, stop=0.15, clear=0.50, adv=0.35, turn_tol=0.08),
 }
 
 
@@ -454,15 +459,18 @@ class Brain:
         return False
 
     def rotate(self, e):
-        w = int(max(P["turn_min"], min(P["turn_max"], abs(e) * 80)))
+        # мақсатқа жақындағанда (≈ 20°) ең аз күшпен бұрылады — сырғанай бұрылғанда асып кетпеу үшін
+        w = P["turn_min"] if abs(e) < 0.35 else int(max(P["turn_min"], min(P["turn_max"], abs(e) * 80)))
         return [-w, w] if e > 0 else [w, -w]
 
     def fail(self, why):
         self.state, self.why, self.cmd = "fail", why, [0, 0]
 
-    def enter_back(self):
-        self.bumps += 1                          # соқтығысу / тіреліп қалу саны
-        self.bad.append(self.th_g)               # бұл бағытта бүйірмен тіреліп қалды — енді таңдамаймыз
+    def enter_back(self, bump=True, dist=None):
+        if bump:
+            self.bumps += 1                      # соқтығысу / тіреліп қалу саны
+            self.bad.append(self.th_g)           # бұл бағытта бүйірмен тіреліп қалды — енді таңдамаймыз
+        self.back_len = P["back"] if dist is None else dist
         self.adv0 = (self.X, self.Y)
         self.back_t = self.t or 0.0
         self.state = "back"
@@ -612,6 +620,8 @@ class Brain:
                         self.reset_prog()
                         if self.rot_guard(True):
                             cmd = [0, 0]
+                    elif f is not None and f < P["stop"] and f < dist + 0.15:
+                        self.enter_back(bump=False, dist=0.08)   # тым жақын: бұрылуға орын қалдыру үшін аздап шегін
                     elif (f is not None and f < P["avoid"] and f < dist + 0.15) or \
                             self.corridor_blocked(th, length=min(0.25, dist)):
                         self.begin_scan()
@@ -627,7 +637,7 @@ class Brain:
                 self.choose()
         elif st == "turn":
             e = wrap(self.turn_target - th)
-            if abs(e) < 0.08:
+            if abs(e) < P["turn_tol"]:
                 self.rot_guard(False)
                 if self.rescan:
                     self.begin_scan()
@@ -642,7 +652,7 @@ class Brain:
         elif st == "adv":
             f = self.front_now()
             if f is not None and f < P["stop"]:
-                self.begin_scan()
+                self.enter_back(bump=False, dist=0.08)
             elif math.hypot(self.X - self.adv0[0], self.Y - self.adv0[1]) >= getattr(self, "adv_len", P["adv"]):
                 self.state = "goto"
                 self.reset_prog()
@@ -652,7 +662,7 @@ class Brain:
                 if self.stuck():
                     self.enter_back()
         elif st == "back":
-            if math.hypot(self.X - self.adv0[0], self.Y - self.adv0[1]) >= P["back"]:
+            if math.hypot(self.X - self.adv0[0], self.Y - self.adv0[1]) >= getattr(self, "back_len", P["back"]):
                 self.begin_scan()
             elif (self.t or 0.0) - self.back_t > P["back_time"]:
                 # артқа жүрсе де қадам/энкодер жылжуды көрмеді -> оларға сенуге болмайды

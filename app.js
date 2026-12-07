@@ -65,7 +65,7 @@ function drawRobot(c, s, al, ar, lidar) {
 }
 
 /* ---------- браузердегі Python (worker.js, Pyodide) ---------- */
-const WORKER_URL = new URLSearchParams(location.search).get('worker') || 'worker.js';
+const WORKER_URL = new URLSearchParams(location.search).get('worker') || 'worker.js?v=20261208b';
 const worker = new Worker(WORKER_URL);
 let pyReady = false, reqId = 0;
 const pending = new Map();
