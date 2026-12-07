@@ -61,7 +61,7 @@ function sendSigns(log) {
 }
 for (const id in SG) $(id).onchange = () => sendSigns(true);
 for (const id in MV) $(id).onchange = () => sendSigns(true);
-try { $('rMotor').value = localStorage.getItem('navMotor') || 'dc'; } catch (e) {}
+try { const mv = localStorage.getItem('navMotor'); $('rMotor').value = mv && mv !== 'dc' ? mv : '4wd'; } catch (e) {}
 function sendMotor(log) {
   const m = $('rMotor').value;
   try { localStorage.setItem('navMotor', m); } catch (e) {}
@@ -441,7 +441,8 @@ function render() {
     });
   }
   // VL53L0X: соңғы скан сәулелері және конус
-  const th = o.th, sx = o.x + 0.05 * Math.cos(th), sy = o.y + 0.05 * Math.sin(th);
+  const so = (o.params && o.params.s_off) || 0.05;
+  const th = o.th, sx = o.x + so * Math.cos(th), sy = o.y + so * Math.sin(th);
   o.dist.forEach((d, i) => {
     if (d == null) return;
     const a = th + (30 + i * 10 - 90) * D2R, r = Math.min(d, 1.5);
@@ -458,6 +459,7 @@ function render() {
   }
   // робот (гибрид бағасы бойынша)
   c.save(); c.translate(X(o.x), Y(o.y)); c.rotate(-th); c.scale(1, -1);
+  c.translate((so - 0.15) * s, 0);                     // сызбадағы сенсор 0.15 м-де, нақты роботта s_off
   NAV.drawRobot(c, s, o.dl / 0.033, o.dr / 0.033, [[0.15, 0, (o.servo - 90) * D2R]]); c.restore();
   requestAnimationFrame(loop);
 }

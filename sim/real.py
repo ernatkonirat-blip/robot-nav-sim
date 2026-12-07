@@ -24,7 +24,7 @@ FOV = math.radians(25)
 
 P = dict(
     r=0.033, b=0.13, s_off=0.05,     # дөңгелек радиусы, дөңгелектер арасы, сенсордың алға ығысуы (м)
-    motor="dc", ticks=20, vmax=0.26,
+    motor="4wd", ticks=20, vmax=0.26,
     base=60, slow=45, turn_max=60, turn_min=42, kp=70.0, back_pct=50, back_time=2.0, rot_limit=10.0,
     wp_tol=0.06,                     # нүктеге жетті, м
     avoid=0.30,                      # осыдан жақын кедергі -> сканерлеу, м
@@ -39,10 +39,14 @@ P = dict(
 PROFILES = {
     # DC редукторлы мотор + L298N + LM393 (20 саңылаулы диск)
     "dc": dict(motor="dc", ticks=20, vmax=0.26, base=60, slow=45, turn_max=60, turn_min=42, kp=70.0,
-               back_pct=50, back_time=2.0, rot_limit=10.0),
+               back_pct=50, back_time=2.0, rot_limit=10.0, b=0.13, s_off=0.05),
+    # 4WD: 4 DC мотор (әр жақта екеуі параллель), L298N, LM393. Сырғанай бұрылады: бұрылуға көп күш керек,
+    # энкодер бойынша бағыт үшін тиімді ен b_eff ≈ 0.20 м (дөңгелек орталары 0.122 м). Сенсор центрден 0.10 м алда.
+    "4wd": dict(motor="4wd", ticks=20, vmax=0.26, base=65, slow=50, turn_max=85, turn_min=62, kp=80.0,
+                back_pct=60, back_time=2.0, rot_limit=12.0, b=0.20, s_off=0.10),
     # 28BYJ-48 + ULN2003: бір айналым = 4096 жарты қадам, 100 % = 900 жарты қадам/с
     "step": dict(motor="step", ticks=4096, vmax=0.045, base=85, slow=60, turn_max=90, turn_min=55, kp=110.0,
-                 back_pct=80, back_time=5.0, rot_limit=25.0),
+                 back_pct=80, back_time=5.0, rot_limit=25.0, b=0.13, s_off=0.05),
 }
 
 
@@ -58,7 +62,7 @@ SCENARIOS = {
 
 
 def set_profile(name):
-    P.update(PROFILES.get(name, PROFILES["dc"]))
+    P.update(PROFILES.get(name, PROFILES["4wd"]))
 
 
 STATES = {
@@ -406,7 +410,7 @@ class Brain:
             self.runs = []
             self.runs_dirty = True
         elif op == "motor":
-            set_profile(a.get("m", "dc"))
+            set_profile(a.get("m", "4wd"))
             self.prev = None                       # тик бірлігі өзгерді: жаңа телеметриядан бастаймыз
         elif op == "params":
             for k, v in a.get("p", {}).items():
@@ -716,7 +720,7 @@ class Brain:
             dist=[self.dist[a] for a in SCAN_ANG], pts=self.new_pts, t=0.0 if self.t is None else self.t - self.t0,
             nlog=len(self.log), scn=self.scn, virtual=self.virtual, metrics=self.metrics(), errs=self.new_err,
             raw=getattr(self, "raw", None),
-            params={k: P[k] for k in ("r", "b", "ticks", "base", "avoid", "clear", "wp_tol")},
+            params={k: P[k] for k in ("r", "b", "ticks", "base", "avoid", "clear", "wp_tol", "s_off")},
         )
         self.new_pts = []
         self.new_err = []
@@ -765,7 +769,7 @@ class MockRobot:
         self.trail = []
 
     def _pct2v(self, p):
-        if P["motor"] == "dc":
+        if P["motor"] in ("dc", "4wd"):
             if abs(p) < 18:                        # DC моторлардың өлі аймағы
                 return 0.0
             return math.copysign(0.05 + 0.21 * (abs(p) - 18) / 82, p)
@@ -789,7 +793,7 @@ class MockRobot:
         for _ in range(n):
             self.t += h
             tl, tr = self._pct2v(l), self._pct2v(r)
-            if P["motor"] == "dc":                 # DC мотор инерциясы
+            if P["motor"] in ("dc", "4wd"):        # DC мотор инерциясы
                 a = 1 - math.exp(-h / 0.08)
                 self.wl += (tl - self.wl) * a
                 self.wr += (tr - self.wr) * a
@@ -798,7 +802,11 @@ class MockRobot:
                 self.wl += max(-dv, min(dv, tl - self.wl))
                 self.wr += max(-dv, min(dv, tr - self.wr))
             v = (self.wl + self.wr) / 2
-            w = (self.wr - self.wl) / P["b"]
+            if P["motor"] == "4wd":                # сырғанай бұрылу: дөңгелектер тайғанайды, нақты бұрылу баяу
+                turn = self.wl * self.wr < 0
+                w = (self.wr - self.wl) * (0.62 if turn else 0.9) / 0.20 * (0.20 / 0.21)
+            else:
+                w = (self.wr - self.wl) / P["b"]
             nx = self.x + v * math.cos(self.th) * h
             ny = self.y + v * math.sin(self.th) * h
             nth = self.th + w * h
@@ -818,7 +826,7 @@ class MockRobot:
                 wt = w
             else:                                  # тіреліп тұр
                 self.v, wt = 0.0, 0.0
-                if P["motor"] == "dc":
+                if P["motor"] in ("dc", "4wd"):
                     self.wl = self.wr = 0.0
             self.g += (wt + self.gbias) * h + self.rng.normal(0, 0.0008)
             asum += (self.v - v_old) / h / 9.81 + self.abias + self.rng.normal(0, 0.03)

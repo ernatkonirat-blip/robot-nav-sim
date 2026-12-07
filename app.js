@@ -35,24 +35,33 @@ const fmt = (v, d = 3) => (v === null || v === undefined || !isFinite(v)) ? '—
 const get = (o, p) => p.split('.').reduce((a, k) => (a == null ? a : a[k]), o);
 
 /* ---------- робот сызбасы (дене координаталары, м) ---------- */
-const PARTS = [
-  [-0.045, -0.034, 0.195, 0.068, '#3a3f47'], [0.125, -0.03, 0.06, 0.06, '#9bd02f'], [0.135, -0.012, 0.04, 0.024, '#151515'],
-  [-0.035, 0.02, 0.07, 0.03, '#f2c218'], [-0.035, -0.05, 0.07, 0.03, '#f2c218'], [-0.033, 0.053, 0.066, 0.024, '#151515'],
-  [-0.033, -0.077, 0.066, 0.024, '#151515'], [0.062, -0.0215, 0.043, 0.043, '#d7263d'], [0.09, -0.012, 0.015, 0.024, '#111'],
-  [-0.03, -0.031, 0.055, 0.028, '#16181c'], [-0.012, 0.003, 0.021, 0.016, '#2a5db0']];
+const PARTS = [   // 4WD робот, үстінен (x — алға, y — солға), м. Бастау нүктесі — бұрылу центрі (симуляциядағы осьтің орны), шасси 5 см алда
+  [-0.062, -0.046, 0.218, 0.092, '#2b2f36'],                                         // шасси
+  [-0.062, -0.052, 0.034, 0.104, '#121418'], [-0.058, -0.04, 0.026, 0.08, '#24272d'], // батарея 2×18650 (артта)
+  [0.072, 0.02, 0.05, 0.026, '#f2c218'], [0.072, -0.046, 0.05, 0.026, '#f2c218'],    // алдыңғы моторлар
+  [-0.022, 0.02, 0.05, 0.026, '#f2c218'], [-0.022, -0.046, 0.05, 0.026, '#f2c218'],  // артқы моторлар
+  [0.077, 0.048, 0.066, 0.026, '#151515'], [0.077, -0.074, 0.066, 0.026, '#151515'], // алдыңғы дөңгелектер
+  [-0.043, 0.048, 0.066, 0.026, '#151515'], [-0.043, -0.074, 0.066, 0.026, '#151515'], // артқы дөңгелектер
+  [-0.024, -0.022, 0.043, 0.043, '#d7263d'], [-0.014, -0.008, 0.012, 0.016, '#111'],   // L298N
+  [0.024, -0.032, 0.058, 0.064, '#1b1d22'], [0.038, -0.013, 0.03, 0.026, '#3a3e46'], // ESP32 + шилд
+  [0.086, -0.03, 0.02, 0.06, '#e6e6e6'],                                             // макет тақта
+  [0.094, -0.044, 0.024, 0.018, '#2a5db0'],                                          // MPU-9250
+  [0.116, -0.012, 0.024, 0.024, '#2b6cd6'],                                          // SG90 серво
+  [0.146, -0.04, 0.012, 0.08, '#9bd02f']];                                           // алдыңғы бампер
+const WHEELS = [[0.077, 0.048, 'l'], [0.077, -0.074, 'r'], [-0.043, 0.048, 'l'], [-0.043, -0.074, 'r']];
 function drawRobot(c, s, al, ar, lidar) {
   for (const [x, y, l, w, f] of PARTS) { c.fillStyle = f; c.fillRect(x * s, y * s, l * s, w * s); c.strokeStyle = 'rgba(0,0,0,.5)'; c.lineWidth = 0.6; c.strokeRect(x * s, y * s, l * s, w * s); }
   c.strokeStyle = '#666'; c.lineWidth = 1;
-  for (const [y0, ang] of [[0.053, al], [-0.077, ar]]) {
-    const sp = 0.012, off = ((ang * 0.033) % sp + sp) % sp;
-    for (let x = -0.033 + off; x < 0.033; x += sp) { c.beginPath(); c.moveTo(x * s, y0 * s); c.lineTo(x * s, (y0 + 0.024) * s); c.stroke(); }
+  for (const [x0, y0, side] of WHEELS) {                 // протектор айналымды көрсетеді
+    const ang = side === 'l' ? al : ar, sp = 0.012, off = ((ang * 0.033) % sp + sp) % sp;
+    for (let x = x0 + off; x < x0 + 0.066; x += sp) { c.beginPath(); c.moveTo(x * s, y0 * s); c.lineTo(x * s, (y0 + 0.026) * s); c.stroke(); }
   }
-  if (lidar) for (const [sx, sy, sa] of lidar) {          // VL53L0X платалары
+  if (lidar) for (const [sx, sy, sa] of lidar) {          // VL53L0X (серво үстінде)
     c.save(); c.translate(sx * s, sy * s); c.rotate(sa);
     c.fillStyle = '#6b2fa3'; c.fillRect(-0.008 * s, -0.009 * s, 0.013 * s, 0.018 * s);
     c.fillStyle = '#111'; c.fillRect(0.002 * s, -0.004 * s, 0.004 * s, 0.008 * s); c.restore();
   }
-  c.fillStyle = '#fff'; c.beginPath(); c.moveTo(0.12 * s, 0); c.lineTo(0.1 * s, 0.012 * s); c.lineTo(0.1 * s, -0.012 * s); c.fill();
+  c.fillStyle = '#fff'; c.beginPath(); c.moveTo(0.175 * s, 0); c.lineTo(0.158 * s, 0.01 * s); c.lineTo(0.158 * s, -0.01 * s); c.fill();
 }
 
 /* ---------- браузердегі Python (worker.js, Pyodide) ---------- */
@@ -576,10 +585,10 @@ $('bBcsv').onclick = () => {
 /* ---------- робот моделі SVG ---------- */
 {
   const k = 1000, parts = PARTS.map(([x, y, l, w, f]) => `<rect x="${x * k}" y="${-(y + w) * k}" width="${l * k}" height="${w * k}" fill="${f}" stroke="#000" stroke-opacity=".5" stroke-width=".6"/>`).join('');
-  const lab = [['MPU-9250 (IMU)', -1, 11, -125, -80], ['ESP32', -5, -20, -125, 92], ['DC мотор + энкодер', -20, 40, -125, -55], ['L298N', 83, -10, 150, 75], ['Алдыңғы дөңгелек', 170, 20, 160, -80], ['Дөңгелек Ø66 мм', 20, 75, 40, -98], ['VL53L0X (25°)', 150, -6, 200, 40]];
-  $('rsvg').innerHTML = `<g>${parts}<rect x="142" y="-9" width="13" height="18" fill="#6b2fa3"/><rect x="152" y="-4" width="4" height="8" fill="#111"/><path d="M156 0L330 -40V40Z" fill="rgba(232,89,12,.15)"/><path d="M120 0L100 -12L100 12Z" fill="#fff"/>
-   <path d="M0 -65V65" stroke="var(--warn)" stroke-width="1.4"/><path d="M0 -65l-4 8h8zM0 65l-4 -8h8z" fill="var(--warn)"/>
-   <text x="6" y="100" font-size="11" fill="var(--warn)" font-family="Segoe UI,sans-serif">b = 130 мм</text>
+  const lab = [['MPU-9250 (IMU)', 106, -35, 200, 92], ['ESP32 + шилд', 53, 10, 10, -100], ['DC мотор × 4 + LM393', 97, 33, 160, -100], ['L298N', -2, 0, -200, 55], ['Батарея 2×18650', -50, 30, -200, -80], ['Дөңгелек Ø66 мм', -10, -61, -100, 105], ['VL53L0X + SG90 серво', 130, 0, 240, -40]];
+  $('rsvg').innerHTML = `<g>${parts}<rect x="142" y="-9" width="13" height="18" fill="#6b2fa3"/><rect x="152" y="-4" width="4" height="8" fill="#111"/><path d="M156 0L330 -42V42Z" fill="rgba(232,89,12,.15)"/><path d="M175 0L158 -10L158 10Z" fill="#fff"/>
+   <path d="M-78 -61V61" stroke="var(--warn)" stroke-width="1.4"/><path d="M-78 -61l-4 8h8zM-78 61l-4 -8h8z" fill="var(--warn)"/>
+   <text x="-200" y="10" font-size="11" fill="var(--warn)" font-family="Segoe UI,sans-serif"><tspan x="-200" dy="-6">b = 122 мм</tspan><tspan x="-200" dy="14">(тиімді ≈ 200 мм)</tspan></text>
    ${lab.map(([t, x, y, tx, ty]) => `<path d="M${x} ${-y}L${tx} ${ty}" stroke="var(--mut)" stroke-width=".7" fill="none"/><circle cx="${x}" cy="${-y}" r="1.6" fill="var(--ink)"/><text x="${tx + 2}" y="${ty + (ty < 0 ? -3 : 11)}" font-size="11" fill="var(--ink)" font-family="Segoe UI,sans-serif">${t}</text>`).join('')}</g>`;
 }
 

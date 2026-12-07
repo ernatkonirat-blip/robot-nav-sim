@@ -13,7 +13,7 @@
 <body>
 <header class="top"><div class="wrap">
  <div><h1>Автономды робот навигациясы: симулятор</h1>
- <p>СӨЖ №3, 1-нұсқа · ESP32 + DC моторлар + MPU-9250 + LM393 + VL53L0X · Python браузерде (Pyodide)</p></div>
+ <p>СӨЖ №3, 1-нұсқа · ESP32 + 4WD (4 DC мотор) + MPU-9250 + LM393 + VL53L0X · Python браузерде (Pyodide)</p></div>
  <nav aria-label="Бөлімдер"><a href="#sim">Симуляциялар</a><a href="#real">Нақты робот</a><a href="#experiment">Эксперимент</a><a href="#theory">Теория</a><a href="#robot">Робот моделі</a></nav>
 </div></header>
 
@@ -220,7 +220,7 @@
    <details class="rset">
     <summary>Баптау: мотор түрі, датчик белгілері</summary>
     <label class="field"><span>Мотор түрі (ESP32-дегі скетчке сай болсын)</span>
-     <select id="rMotor"><option value="dc">DC мотор + L298N + LM393</option><option value="step">28BYJ-48 қадамдық мотор + ULN2003</option></select></label>
+     <select id="rMotor"><option value="4wd">4WD: 4 DC мотор + L298N + LM393</option><option value="dc">2 DC мотор + L298N + LM393</option><option value="step">28BYJ-48 қадамдық мотор + ULN2003</option></select></label>
     <p class="note"><b>Моторлар:</b> «алға» басқанда робот артқа жүрсе, екі моторды да кері қылыңыз. Бір дөңгелек ғана кері айналса, сол моторды кері қылыңыз. «Солға» басқанда оңға бұрылса, орнын ауыстырыңыз.</p>
     <div class="chips">
      <label><input type="checkbox" id="mvL">Сол мотор кері</label>
@@ -242,12 +242,12 @@
  </div>
 
  <div class="realinfo">
-  <figure class="photo"><img src="img/robot_top.jpg" alt="Ернаттың роботы үстінен: ESP32, L298N, MPU-9250, екі DC мотор" loading="lazy" width="900" height="1200"><figcaption>Алғашқы прототип (DC моторлармен): ESP32, L298N, MPU-9250, алдыңғы бағыттаушы дөңгелек</figcaption></figure>
-  <figure class="photo"><img src="img/robot_parts.jpg" alt="Роботтың бөлшектері: шасси, L298N, ESP32, MPU-9250" loading="lazy" width="900" height="1200"><figcaption>Құрастыру алдындағы бөлшектер</figcaption></figure>
+  <figure class="photo"><img src="img/robot4wd_top.jpg" alt="4WD робот үстінен: ESP32 шилдте, L298N, MPU-9250, VL53L0X серво үстінде, артта батарея" loading="lazy" width="900" height="1200"><figcaption>Қазіргі прототип (4WD): ESP32 шилдте, L298N, MPU-9250, алдында SG90 + VL53L0X, артта 2×18650</figcaption></figure>
+  <figure class="photo"><img src="img/robot4wd_front.jpg" alt="4WD робот алдынан: SG90 серво үстіндегі VL53L0X және MPU-9250" loading="lazy" width="900" height="1200"><figcaption>Алдынан: сервода VL53L0X (30°–150° сканерлейді), оң жақта MPU-9250</figcaption></figure>
   <div class="card stack-v">
    <h3>Қалай қосылады</h3>
    <ol class="steps">
-    <li>ESP32-ге скетч жүктеңіз: DC мотор үшін <a href="firmware/robot_ble_bridge_dc/robot_ble_bridge_dc.ino" download>robot_ble_bridge_dc.ino</a>, қадамдық мотор үшін <a href="firmware/robot_ble_bridge/robot_ble_bridge.ino" download>robot_ble_bridge.ino</a>. Arduino IDE: кітапханалар ESP32Servo және VL53L0X (Pololu), Tools → Partition Scheme → «Huge APP». Сайттағы «Баптау» бөлімінде сол мотор түрін таңдаңыз.</li>
+    <li>ESP32-ге скетч жүктеңіз: 4WD үшін <a href="firmware/robot_ble_bridge_4wd/robot_ble_bridge_4wd.ino" download>robot_ble_bridge_4wd.ino</a>, 2 DC мотор үшін <a href="firmware/robot_ble_bridge_dc/robot_ble_bridge_dc.ino" download>robot_ble_bridge_dc.ino</a>, қадамдық мотор үшін <a href="firmware/robot_ble_bridge/robot_ble_bridge.ino" download>robot_ble_bridge.ino</a>. Arduino IDE: кітапханалар ESP32Servo және VL53L0X (Pololu), Tools → Partition Scheme → «Huge APP». Сайттағы «Баптау» бөлімінде сол мотор түрін таңдаңыз.</li>
     <li>Роботты қосыңыз да, 2 секунд қозғалтпаңыз: гироскоп калибрленеді.</li>
     <li>Компьютерде немесе Android телефонда Chrome (не Edge) ашып, Bluetooth-ты қосыңыз. iPhone-дағы Safari Web Bluetooth-ты қолдамайды.</li>
     <li>«Bluetooth арқылы қосылу» → тізімнен <b>NavRobot</b> таңдаңыз.</li>
@@ -258,7 +258,7 @@
     <text x="91" y="42" text-anchor="middle" font-weight="700" fill="var(--ink)" font-size="14">ESP32 (көпір)</text>
     <text x="91" y="64" text-anchor="middle" fill="var(--mut)" font-size="12">LM393 × 2 · MPU-9250</text>
     <text x="91" y="82" text-anchor="middle" fill="var(--mut)" font-size="12">VL53L0X + SG90 серво</text>
-    <text x="91" y="100" text-anchor="middle" fill="var(--mut)" font-size="12">L298N → 2 DC мотор</text>
+    <text x="91" y="100" text-anchor="middle" fill="var(--mut)" font-size="12">L298N → 4 DC мотор (4WD)</text>
     <text x="91" y="118" text-anchor="middle" fill="var(--mut)" font-size="12">200 Гц оқу, 20 Гц жіберу</text>
     <rect x="344" y="18" width="170" height="114" rx="10" fill="var(--zone)" stroke="var(--cob)"/>
     <text x="429" y="42" text-anchor="middle" font-weight="700" fill="var(--ink)" font-size="14">Сайт: Python</text>
@@ -364,18 +364,18 @@
 
 <section id="robot" class="band alt"><div class="wrap">
  <h2>Робот моделі</h2>
- <p class="lead">Симуляциядағы робот нақты прототиптің өлшемдерімен салынған: артқы екі DC редукторлы мотор дифференциалды жетек береді, алдыңғы бағыттаушы дөңгелек тірек болады. VL53L0X шассидің алдыңғы жағына, алға қаратып орнатылады.</p>
+ <p class="lead">Сызба нақты прототиптің өлшемдерімен салынған: төрт DC редукторлы мотор (4WD), әр жақтың екі моторы L298N-нің бір арнасына параллель жалғанған. Робот сырғанай бұрылады (skid-steer), сондықтан оның кинематикасы сол және оң жақтың жылдамдығымен дифференциалды жетектің (1)–(5) формулаларымен сипатталады, тек b орнына тиімді ені b<sub>eff</sub> ≈ 200 мм алынады. Бұрылыста дөңгелектер тайғанайтындықтан энкодер бойынша бағыт қателеседі, ал гироскоп бұрышты дәл өлшейді: гибрид әдістің артықшылығы осыдан. VL53L0X алдыңғы SG90 сервосында тұр.</p>
  <div class="robotgrid">
-  <svg class="rsvg" id="rsvg" viewBox="-135 -112 430 224" role="img" aria-label="Роботтың үстінен көрінісі"></svg>
+  <svg class="rsvg" id="rsvg" viewBox="-210 -122 580 244" role="img" aria-label="Роботтың үстінен көрінісі"></svg>
   <div class="scroll"><table class="stack"><thead><tr><th>Компонент</th><th style="text-align:left">Қызметі</th><th>ESP32 пині</th></tr></thead><tbody>
    <tr><td data-l="Компонент">ESP32 DevKit</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Датчик пен мотор көпірі, Bluetooth LE (NavRobot)</td><td data-l="ESP32 пині">—</td></tr>
-   <tr><td data-l="Компонент">L298N</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Екі DC моторды басқару, 5 В шығысы ESP32 мен сервоға</td><td data-l="ESP32 пині">25, 26, 27, 14, 13, 33</td></tr><tr><td data-l="Компонент">2 × DC редукторлы мотор</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Дифференциалды жетек, дөңгелек r = 33 мм</td><td data-l="ESP32 пині">L298N OUT1–OUT4</td></tr><tr><td data-l="Компонент">2 × LM393 жылдамдық датчигі</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Оптикалық энкодер, 20 саңылаулы диск; бағыт мотор командасынан</td><td data-l="ESP32 пині">D0: сол 34, оң 35 · VCC 3V3</td></tr>
+   <tr><td data-l="Компонент">L298N</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Сол жақ (2 мотор) және оң жақ (2 мотор) арналары</td><td data-l="ESP32 пині">25, 26, 27, 14, 13, 33</td></tr><tr><td data-l="Компонент">4 × DC редукторлы мотор</td><td data-l="Қызметі" style="text-align:left;white-space:normal">4WD, сырғанай бұрылу; дөңгелек r = 33 мм</td><td data-l="ESP32 пині">сол: OUT1–OUT2, оң: OUT3–OUT4</td></tr><tr><td data-l="Компонент">2 × LM393 жылдамдық датчигі</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Оптикалық энкодер, 20 саңылаулы диск; бағыт мотор командасынан</td><td data-l="ESP32 пині">D0: сол 34, оң 35 · VCC 3V3</td></tr>
    
    <tr><td data-l="Компонент">MPU-9250</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Гироскоп, акселерометр (INS)</td><td data-l="ESP32 пині">SDA 21, SCL 22 (0x68)</td></tr>
    <tr><td data-l="Компонент">Балама: 2 × 28BYJ-48 + ULN2003</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Қадамдық моторлар (баяу), қадам саны энкодер орнына</td><td data-l="ESP32 пині">сол 25, 26, 27, 14 · оң 13, 32, 16, 17</td></tr>
    <tr><td data-l="Компонент">VL53L0X</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Кедергіге дейінгі қашықтық (ToF, 2 м)</td><td data-l="ESP32 пині">SDA 21, SCL 22 (0x29)</td></tr>
    <tr><td data-l="Компонент">SG90 серво</td><td data-l="Қызметі" style="text-align:left;white-space:normal">VL53L0X-ті 30°–150° бұрып сканерлейді</td><td data-l="ESP32 пині">сигнал 23, қуат 5V</td></tr>
-   <tr><td data-l="Компонент">2 × 18650</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Қоректену 7.4 В</td><td data-l="ESP32 пині">L298N 12V → 5V → VIN</td></tr>
+   <tr><td data-l="Компонент">2 × 18650 + пауэрбанк</td><td data-l="Қызметі" style="text-align:left;white-space:normal">Моторлар 7.4 В; ESP32 бөлек USB-ден (кернеу түскенде өшпеуі үшін)</td><td data-l="ESP32 пині">L298N 12V · ESP32 USB</td></tr>
   </tbody></table></div>
  </div>
 </div></section>
